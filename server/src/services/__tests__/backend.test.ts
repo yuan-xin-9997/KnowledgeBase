@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify, { type FastifyInstance } from "fastify";
 import cookie from "@fastify/cookie";
+import iconv from "iconv-lite";
 
 let tempDir: string;
 let db: typeof import("../../db.js").db;
@@ -299,6 +300,39 @@ describe("multi-user API boundaries", () => {
       expect(response.statusCode).toBe(206);
       expect(response.body).toBe(expected);
       expect(response.headers["content-security-policy"]).toBe("sandbox");
+    }
+  });
+
+  it("advertises the charset of original text files instead of letting browsers guess GBK", async () => {
+    const ownerId = provider.user_id;
+    const now = new Date().toISOString();
+    const markdown = "---\ntitle: \"五中转折信号、稳不稳看什么\"\n---\n# 五中转折信号、稳不稳看什么\n\n五中全会的重大转折信号。\n";
+    const gbkText = "五中转折信号、稳不稳看什么。这是一份提取出来的文字稿，需要逐段核对。";
+    const markdownPath = path.join(tempDir, "五中转折信号.md");
+    const gbkPath = path.join(tempDir, "旧编码文字稿.txt");
+    fs.writeFileSync(markdownPath, markdown);
+    fs.writeFileSync(gbkPath, iconv.encode(gbkText, "gb18030"));
+    const insert = db.prepare(`INSERT INTO documents(id,user_id,source_id,external_id,kind,title,content,content_format,mime_type,file_path,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`);
+    insert.run("utf8-text-doc", ownerId, sourceId, "五中转折信号.md", "file", "五中转折信号", markdown, "markdown", "text/markdown", markdownPath, now, now);
+    insert.run("gbk-text-doc", ownerId, sourceId, "旧编码文字稿.txt", "file", "旧编码文字稿", gbkText, "text", "text/plain", gbkPath, now, now);
+    try {
+      const utf8 = await app.inject({ url: "/api/documents/utf8-text-doc/file", headers: { cookie: ownerCookie } });
+      expect(utf8.statusCode).toBe(200);
+      expect(utf8.headers["content-type"]).toBe("text/markdown; charset=utf-8");
+      expect(utf8.rawPayload).toEqual(fs.readFileSync(markdownPath));
+
+      const gbk = await app.inject({ url: "/api/documents/gbk-text-doc/file", headers: { cookie: ownerCookie } });
+      expect(gbk.statusCode).toBe(200);
+      expect(gbk.headers["content-type"]).toBe("text/plain; charset=gb18030");
+      expect(iconv.decode(gbk.rawPayload as Buffer, "gb18030")).toBe(gbkText);
+
+      const ranged = await app.inject({ url: "/api/documents/utf8-text-doc/file", headers: { cookie: ownerCookie, range: "bytes=0-2" } });
+      expect(ranged.statusCode).toBe(206);
+      expect(ranged.headers["content-type"]).toBe("text/markdown; charset=utf-8");
+      expect(ranged.body).toBe("---");
+    } finally {
+      db.prepare("DELETE FROM documents WHERE id IN ('utf8-text-doc','gbk-text-doc')").run();
     }
   });
 

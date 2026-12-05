@@ -12,6 +12,7 @@ import { db } from "../db.js";
 import { requireUser } from "../auth.js";
 import { parseQuery, sendError, searchDate } from "../util.js";
 import { removeFromIndex, searchDocuments } from "../services/search.js";
+import { contentTypeForText, isTextualContentType, TEXT_SAMPLE_BYTES } from "../services/text-response.js";
 import type { DocumentRow } from "../types.js";
 
 const listSchema = z.object({
@@ -29,6 +30,23 @@ const listSchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).optional(),
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
 });
+
+function readTextSample(filePath: string, size: number, buffer?: Buffer): Buffer | undefined {
+  if (buffer) return buffer.subarray(0, TEXT_SAMPLE_BYTES);
+  if (size === 0) return Buffer.alloc(0);
+  try {
+    const fd = fs.openSync(filePath, "r");
+    try {
+      const sample = Buffer.alloc(Math.min(size, TEXT_SAMPLE_BYTES));
+      const read = fs.readSync(fd, sample, 0, sample.length, 0);
+      return sample.subarray(0, read);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return undefined;
+  }
+}
 
 function tagsOf(documentId: string): string[] {
   return (
@@ -243,12 +261,17 @@ export default async function documentRoutes(app: FastifyInstance): Promise<void
     const extension = path.extname(filePath!);
     const title = row.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").trim() || "附件";
     const fileName = cached ? `${title}${title.toLowerCase().endsWith(extension.toLowerCase()) ? "" : extension}` : path.basename(filePath!);
+    const mimeType = row.mime_type || "application/octet-stream";
+    const contentType = contentTypeForText(
+      mimeType,
+      isTextualContentType(mimeType) ? readTextSample(filePath!, size, buffer) : undefined,
+    );
     const range = request.headers.range;
     reply.header("Accept-Ranges", "bytes");
-    reply.header("Content-Type", row.mime_type || "application/octet-stream");
+    reply.header("Content-Type", contentType);
     reply.header("X-Content-Type-Options", "nosniff");
     // PDF viewers need their built-in viewer; active document formats stay isolated.
-    if (row.mime_type?.split(";")[0].trim().toLowerCase() !== "application/pdf") reply.header("Content-Security-Policy", "sandbox");
+    if (contentType.split(";")[0].trim().toLowerCase() !== "application/pdf") reply.header("Content-Security-Policy", "sandbox");
     reply.header(
       "Content-Disposition",
       `inline; filename*=UTF-8''${encodeURIComponent(fileName)}`,

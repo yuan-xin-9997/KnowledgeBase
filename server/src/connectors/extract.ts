@@ -425,6 +425,36 @@ export function decodeTextBuffer(buffer: Buffer): { text: string; encoding: stri
   return { text: decodeWithEncoding(buffer, encoding), encoding };
 }
 
+/**
+ * Charset to advertise when serving the original text to a browser.
+ *
+ * The sample may be a prefix, so UTF-8 is checked in streaming mode: a
+ * multi-byte character cut at the sample boundary must not force a legacy
+ * encoding (browsers would then render the whole file as mojibake).
+ */
+export function detectTextCharset(sample: Buffer): string {
+  if (sample.length === 0) return "utf-8";
+  const bom = detectBom(sample);
+  if (bom) return bom.encoding;
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(sample, { stream: true });
+    return "utf-8";
+  } catch {
+    // Not valid UTF-8: rely on chardet for GBK/GB18030/Big5/UTF-16 files.
+  }
+  let detected: string | null = null;
+  try {
+    detected = chardet.detect(sample);
+  } catch {
+    detected = null;
+  }
+  if (!detected) return hasMultibyteBytes(sample) ? "gb18030" : "utf-8";
+  const encoding = normalizeEncoding(detected);
+  if (encoding === "utf-8") return "utf-8";
+  if (iconv.encodingExists(encoding)) return encoding;
+  return hasMultibyteBytes(sample) ? "gb18030" : "utf-8";
+}
+
 const BLOCK_TAGS = new Set([
   "address",
   "article",
