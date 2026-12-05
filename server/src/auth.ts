@@ -122,6 +122,12 @@ export function requireScope(request: FastifyRequest, reply: FastifyReply, scope
 }
 
 export function requireUser(request: FastifyRequest, reply: FastifyReply): AuthUser | null {
+  // Automation credentials are scoped to /api/v1 and /mcp. They must not be able
+  // to reach the cookie-authenticated web surface, where scopes are not checked.
+  if (request.apiCredential) {
+    reply.code(403).send({ error: "该接口仅支持网页登录，请使用 /api/v1 或 /mcp" });
+    return null;
+  }
   if (!request.user) {
     reply.code(401).send({ error: "请先登录" });
     return null;

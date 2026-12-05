@@ -178,7 +178,7 @@ function RouteBadge({
       <span className="rounded-full border border-[var(--line)] bg-[var(--paper-2)] px-2 py-0.5 font-medium text-[var(--muted)]">
         {route.providerName} · {route.model}
       </span>
-      <span>密钥 {route.keyPrefix || "••••"}***</span>
+      <span>密钥 {route.keyPrefix || "••••••••"}</span>
       {route.switched && (
         <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent-strong)]">
           自动切换

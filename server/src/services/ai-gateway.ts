@@ -21,6 +21,7 @@ import {
   syncPrimaryLegacyKey,
 } from "./ai-keys.js";
 import { badRequest, notFound } from "../util.js";
+import { maskSecret } from "../crypto.js";
 
 const PROVIDER_FAILURE_THRESHOLD = 3;
 const PROVIDER_COOLDOWN_MS = 5 * 60_000;
@@ -94,8 +95,7 @@ interface RawCandidate {
 }
 
 function keyPrefix(row: AiProviderKeyRow): string {
-  const secret = keyApiKey(row);
-  return secret ? secret.slice(0, 4) : "";
+  return maskSecret(keyApiKey(row));
 }
 
 function endpointOf(attempt: Attempt): RouteEndpoint {

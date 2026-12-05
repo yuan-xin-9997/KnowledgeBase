@@ -17,6 +17,8 @@
 
 网页 Cookie 登录与现有用户权限保持不变。API/MCP Bearer 凭据映射到创建它的用户，并继续受用户数据隔离和“本地目录仅管理员”规则约束。凭据管理本身只允许网页登录，Bearer 凭据不能创建更多凭据。
 
+自动化凭据只能访问 `/api/v1` 与 `/mcp`；网页业务接口（包括模型配置、会话和来源管理）只接受网页登录 Cookie。这样 read-only 凭据不能借网页接口绕过 scope。
+
 ```bash
 curl -X POST https://kb.example.com/api/api-credentials \
   -H 'Cookie: kb_session=网页登录会话' -H 'Content-Type: application/json' \

@@ -862,12 +862,12 @@ export default function SettingsPage() {
                           <td className="px-3 py-2">{log.scope}</td>
                           <td className="px-3 py-2">
                             {log.fromProviderName || "—"}
-                            {log.fromKeyPrefix ? ` / ${log.fromKeyPrefix}***` : ""}
+                            {log.fromKeyPrefix ? ` / ${log.fromKeyPrefix}` : ""}
                             {log.fromModel ? ` / ${log.fromModel}` : ""}
                           </td>
                           <td className="px-3 py-2">
                             {log.toProviderName || "—"}
-                            {log.toKeyPrefix ? ` / ${log.toKeyPrefix}***` : ""}
+                            {log.toKeyPrefix ? ` / ${log.toKeyPrefix}` : ""}
                             {log.toModel ? ` / ${log.toModel}` : ""}
                           </td>
                           <td className="max-w-[280px] break-words px-3 py-2 text-[var(--muted)]">
