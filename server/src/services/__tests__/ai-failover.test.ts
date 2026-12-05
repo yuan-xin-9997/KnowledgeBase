@@ -134,6 +134,22 @@ describe("AI key pool and provider fallback", () => {
     expect(keys.getKeyRow(providerA.id, keyA1).status).toBe("active");
   });
 
+  it("probes cooled keys and restores them to the pool", async () => {
+    gateway.resetAllProviderStatus("ai-user");
+    db.prepare("UPDATE ai_provider_keys SET status = 'cooldown', cooldown_until = ? WHERE id = ?").run(
+      new Date(Date.now() - 1000).toISOString(),
+      keyA1,
+    );
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "OK" } }] }), {
+        headers: { "content-type": "application/json" },
+      }),
+    ));
+    const recovered = await gateway.probeCoolingTargets();
+    expect(recovered).toBeGreaterThanOrEqual(1);
+    expect(keys.getKeyRow(providerA.id, keyA1).status).toBe("active");
+  });
+
   it("reports a fallback when the selected provider is disabled", async () => {
     db.prepare("UPDATE ai_providers SET enabled = 0 WHERE id = ?").run(providerA.id);
     vi.stubGlobal("fetch", vi.fn(async () => sse("来自 Provider B")));

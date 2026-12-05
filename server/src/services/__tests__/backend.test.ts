@@ -507,6 +507,70 @@ describe("AI scope and protocol handling", () => {
     expect(assistant.route.model).toBe("test-model");
   });
 
+  it("keeps conversation history when switching models mid-session", async () => {
+    const other = await app.inject({
+      method: "POST",
+      url: "/api/providers",
+      headers: { cookie: ownerCookie },
+      payload: {
+        name: "second model",
+        protocol: "openai",
+        baseUrl: "http://127.0.0.1:9/v1",
+        apiKey: "second-key",
+        model: "second-model",
+      },
+    });
+    const secondProvider = other.json().provider;
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/chat/sessions",
+      headers: { cookie: ownerCookie },
+      payload: { providerId: provider.id, scope: { mode: "none" } },
+    });
+    const sessionId = created.json().session.id as string;
+    const bodies: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+    let call = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, options: { body: string }) => {
+      bodies.push(JSON.parse(options.body) as { messages: Array<{ role: string; content: string }> });
+      call += 1;
+      const text = call === 1 ? "第一轮回答" : "第二轮回答";
+      return new Response(
+        `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\ndata: [DONE]\n\n`,
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    }));
+    await app.inject({
+      method: "POST",
+      url: `/api/chat/sessions/${sessionId}/messages`,
+      headers: { cookie: ownerCookie },
+      payload: { content: "第一轮问题" },
+    });
+    await app.inject({
+      method: "PATCH",
+      url: `/api/chat/sessions/${sessionId}`,
+      headers: { cookie: ownerCookie },
+      payload: { providerId: secondProvider.id },
+    });
+    await app.inject({
+      method: "POST",
+      url: `/api/chat/sessions/${sessionId}/messages`,
+      headers: { cookie: ownerCookie },
+      payload: { content: "第二轮问题" },
+    });
+    const secondRequest = JSON.stringify(bodies[1]);
+    expect(secondRequest).toContain("第一轮问题");
+    expect(secondRequest).toContain("第一轮回答");
+    expect(secondRequest).toContain("第二轮问题");
+    expect(bodies[1].messages.some((message) => message.content === "第二轮问题")).toBe(true);
+    const history = await app.inject({ url: `/api/chat/sessions/${sessionId}`, headers: { cookie: ownerCookie } });
+    expect(history.json().messages.map((message: { content: string }) => message.content)).toEqual([
+      "第一轮问题",
+      "第一轮回答",
+      "第二轮问题",
+      "第二轮回答",
+    ]);
+  });
+
   it("syncs bundled fictional materials and answers through the offline HTTP fixture with verifiable citations", async () => {
     const fixturePath = new URL("../../../../scripts/demo-model.mjs", import.meta.url).href;
     const { createDemoServer, content } = await import(fixturePath) as {
