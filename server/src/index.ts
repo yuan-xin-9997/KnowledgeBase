@@ -23,6 +23,7 @@ import { registerMcp } from "./mcp.js";
 import openapi from "./openapi.js";
 import { cleanupInterruptedJobs, startScheduler, stopScheduler } from "./services/sync.js";
 import { startAiHealthProbe } from "./services/ai-gateway.js";
+import { APP_VERSION } from "./version.js";
 
 const app = Fastify({
   logger: {
@@ -80,7 +81,7 @@ app.get("/api/health", async () => {
   return {
     ok: true,
     service: "knowledge-base",
-    version: "1.0.0",
+    version: APP_VERSION,
     time: new Date().toISOString(),
   };
 });

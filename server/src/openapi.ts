@@ -1,10 +1,12 @@
+import { APP_VERSION } from "./version.js";
+
 const error = { type: "object", required: ["error"], properties: { error: { type: "object", required: ["code", "message"], properties: { code: { type: "string" }, message: { type: "string" }, details: {} } } } };
 const bearer = [{ bearerAuth: [] }];
 const responses = { "400": { description: "参数或幂等键无效", content: { "application/json": { schema: error } } }, "401": { description: "无凭据、错误或过期凭据", content: { "application/json": { schema: error } } }, "403": { description: "权限范围不足", content: { "application/json": { schema: error } } }, "429": { description: "超过调用频率限制" } };
 
 export default {
   openapi: "3.1.0",
-  info: { title: "知屿 KnowledgeBase API", version: "1.0.0", description: "供 AI 与自动化程序使用的稳定 API。所有业务端点均需用户级 Bearer 凭据。" },
+  info: { title: "知屿 KnowledgeBase API", version: APP_VERSION, description: "供 AI 与自动化程序使用的稳定 API。所有业务端点均需用户级 Bearer 凭据。" },
   servers: [{ url: "/", description: "当前服务" }],
   components: {
     securitySchemes: { bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "kb_ personal access token" } },

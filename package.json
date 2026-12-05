@@ -1,6 +1,6 @@
 {
   "name": "knowledge-base",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Personal knowledge base aggregator with full-text search and AI chat",
   "workspaces": [

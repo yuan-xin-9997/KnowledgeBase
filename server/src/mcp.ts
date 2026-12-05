@@ -5,13 +5,14 @@ import { z } from "zod";
 import { authenticateApiToken } from "./auth.js";
 import { audit, getIdempotentResponse, persistOAuthAccessToken, requestHash, saveIdempotentResponse } from "./services/api-access.js";
 import { createExternalSource, getDocument, getExternalJob, listDocuments, listSources, startExternalSync, updateExternalSource } from "./services/external-access.js";
+import { APP_VERSION } from "./version.js";
 
 type Context = { userId: string; credentialId: string; scopes: string[] };
 const json = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }], structuredContent: value as Record<string, unknown> });
 const denied = (scope: string) => ({ content: [{ type: "text" as const, text: `缺少权限：${scope}` }], isError: true });
 
 function buildServer(ctx: Context): McpServer {
-  const server = new McpServer({ name: "zhiyu-knowledge-base", version: "1.1.0" }, {
+  const server = new McpServer({ name: "zhiyu-knowledge-base", version: APP_VERSION }, {
     instructions: "访问当前用户的知屿知识库。写入工具必须显式传 confirm=true，并提供幂等键。",
   });
   server.registerTool("search_documents", {
