@@ -139,6 +139,25 @@ export interface Stats {
   }>;
 }
 
+export interface ProviderKey {
+  id: string;
+  name: string;
+  baseUrl: string | null;
+  priority: number;
+  status: "active" | "cooldown" | "invalid" | "disabled";
+  cooldownUntil: string | null;
+  lastError: string | null;
+  lastErrorStatus: number | null;
+  lastUsedAt: string | null;
+  lastOkAt: string | null;
+  lastProbeAt: string | null;
+  requestCount: number;
+  successCount: number;
+  failureCount: number;
+  apiKeyMasked: string;
+  createdAt: string;
+}
+
 export interface Provider {
   id: string;
   name: string;
@@ -147,8 +166,85 @@ export interface Provider {
   model: string;
   temperature: number;
   maxTokens: number;
+  enabled: boolean;
+  priority: number;
+  status: string;
+  cooldownUntil: string | null;
+  lastError: string | null;
+  lastUsedAt: string | null;
   apiKeyMasked: string;
+  keys: ProviderKey[];
+  usage: { requests: number; successes: number; failures: number };
   createdAt: string;
+}
+
+export interface ModelMapping {
+  id: string;
+  fromProviderId: string;
+  fromModel: string;
+  toProviderId: string;
+  toModel: string;
+  fromProviderName: string;
+  toProviderName: string;
+  createdAt: string;
+}
+
+export interface RouteLog {
+  id: string;
+  sessionId: string | null;
+  scope: string;
+  reason: string;
+  fromProviderName: string | null;
+  fromKeyPrefix: string | null;
+  fromModel: string | null;
+  toProviderName: string | null;
+  toKeyPrefix: string | null;
+  toModel: string | null;
+  status: string;
+  detail: string | null;
+  createdAt: string;
+}
+
+export interface ChatRoute {
+  providerId: string;
+  providerName: string;
+  model: string;
+  keyId: string;
+  keyName: string;
+  keyPrefix: string;
+  protocol: "openai" | "anthropic";
+  switched: boolean;
+  note: string | null;
+}
+
+export interface ChatSwitchEvent {
+  scope: "selection" | "key" | "provider" | "retry";
+  reason: string;
+  from: {
+    providerId: string;
+    providerName: string;
+    keyId: string;
+    keyPrefix: string;
+    model: string;
+  } | null;
+  to: {
+    providerId: string;
+    providerName: string;
+    keyId: string;
+    keyPrefix: string;
+    model: string;
+  } | null;
+  at: string;
+}
+
+export interface ChatToolEvent {
+  id: string;
+  name: string;
+  arguments: unknown;
+  ok: boolean;
+  summary: string;
+  durationMs: number;
+  at: string;
 }
 
 export type ApiScope = "documents:read" | "sources:read" | "sources:write" | "sync:write" | "jobs:read";
@@ -197,6 +293,8 @@ export interface ChatMessage {
   role: "user" | "assistant" | "system";
   content: string;
   citations: Citation[] | null;
+  route?: ChatRoute | null;
+  toolEvents?: ChatToolEvent[];
   createdAt: string;
 }
 

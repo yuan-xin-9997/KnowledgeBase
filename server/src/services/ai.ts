@@ -1,7 +1,17 @@
-import type { AiProviderRow } from "../types.js";
+import type { AiProviderKeyRow, AiProviderRow } from "../types.js";
 import { db, newId, nowIso } from "../db.js";
 import { decryptJson, encryptJson, maskSecret } from "../crypto.js";
 import { badRequest, notFound } from "../util.js";
+import {
+  createKey,
+  effectiveBaseUrl,
+  keyApiKey,
+  listKeyRows,
+  primaryKeyRow,
+  publicKey,
+  syncPrimaryLegacyKey,
+  type PublicProviderKey,
+} from "./ai-keys.js";
 
 export type AiProtocol = "openai" | "anthropic";
 
@@ -13,7 +23,15 @@ export interface PublicProvider {
   model: string;
   temperature: number;
   maxTokens: number;
+  enabled: boolean;
+  priority: number;
+  status: string;
+  cooldownUntil: string | null;
+  lastError: string | null;
+  lastUsedAt: string | null;
   apiKeyMasked: string;
+  keys: PublicProviderKey[];
+  usage: { requests: number; successes: number; failures: number };
   createdAt: string;
 }
 
@@ -25,6 +43,8 @@ export interface ProviderInput {
   model: string;
   temperature?: number;
   maxTokens?: number;
+  priority?: number;
+  enabled?: boolean;
 }
 
 export interface ProviderPatch {
@@ -35,6 +55,8 @@ export interface ProviderPatch {
   model?: string;
   temperature?: number;
   maxTokens?: number;
+  priority?: number;
+  enabled?: boolean;
 }
 
 export interface ChatTurn {
@@ -78,6 +100,16 @@ export function providerApiKey(row: AiProviderRow): string {
 }
 
 export function publicProvider(row: AiProviderRow): PublicProvider {
+  const keys = listKeyRows(row.id);
+  const usage = keys.reduce(
+    (total, key) => ({
+      requests: total.requests + key.request_count,
+      successes: total.successes + key.success_count,
+      failures: total.failures + key.failure_count,
+    }),
+    { requests: 0, successes: 0, failures: 0 },
+  );
+  const primary = keys.find((key) => key.status !== "disabled") ?? keys[0];
   return {
     id: row.id,
     name: row.name,
@@ -86,7 +118,15 @@ export function publicProvider(row: AiProviderRow): PublicProvider {
     model: row.model,
     temperature: row.temperature,
     maxTokens: row.max_tokens,
-    apiKeyMasked: maskSecret(providerApiKey(row)),
+    enabled: row.enabled !== 0,
+    priority: row.priority,
+    status: row.status,
+    cooldownUntil: row.cooldown_until,
+    lastError: row.last_error,
+    lastUsedAt: row.last_used_at,
+    apiKeyMasked: primary ? maskSecret(keyApiKey(primary)) : maskSecret(providerApiKey(row)),
+    keys: keys.map(publicKey),
+    usage,
     createdAt: row.created_at,
   };
 }
@@ -102,7 +142,7 @@ export function getProviderRow(userId: string, id: string): AiProviderRow {
 export function getLatestProvider(userId: string): AiProviderRow | null {
   const row = db
     .prepare(
-      "SELECT * FROM ai_providers WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+      "SELECT * FROM ai_providers WHERE user_id = ? AND enabled = 1 ORDER BY priority ASC, created_at ASC, rowid ASC LIMIT 1",
     )
     .get(userId) as AiProviderRow | undefined;
   return row ?? null;
@@ -110,17 +150,22 @@ export function getLatestProvider(userId: string): AiProviderRow | null {
 
 export function listProviders(userId: string): AiProviderRow[] {
   return db
-    .prepare("SELECT * FROM ai_providers WHERE user_id = ? ORDER BY created_at ASC, rowid ASC")
+    .prepare(
+      "SELECT * FROM ai_providers WHERE user_id = ? ORDER BY priority ASC, created_at ASC, rowid ASC",
+    )
     .all(userId) as AiProviderRow[];
 }
 
 export function createProvider(userId: string, input: ProviderInput): AiProviderRow {
   const id = newId("prov");
   const now = nowIso();
+  const max = db
+    .prepare("SELECT COALESCE(MAX(priority), -1) AS value FROM ai_providers WHERE user_id = ?")
+    .get(userId) as { value: number };
   db.prepare(
     `INSERT INTO ai_providers(id, user_id, name, protocol, base_url, api_key_enc, model,
-       temperature, max_tokens, created_at, updated_at)
-     VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       temperature, max_tokens, priority, enabled, status, created_at, updated_at)
+     VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
   ).run(
     id,
     userId,
@@ -131,9 +176,12 @@ export function createProvider(userId: string, input: ProviderInput): AiProvider
     input.model.trim(),
     clampNumber(input.temperature ?? 0.3, 0, 2),
     Math.round(clampNumber(input.maxTokens ?? 4096, 1, 32768)),
+    Math.round(input.priority ?? max.value + 1),
+    input.enabled === false ? 0 : 1,
     now,
     now,
   );
+  createKey(id, userId, { name: "默认密钥", apiKey: input.apiKey });
   return getProviderRow(userId, id);
 }
 
@@ -143,40 +191,74 @@ export function updateProvider(
   patch: ProviderPatch,
 ): AiProviderRow {
   const row = getProviderRow(userId, id);
-  // An empty apiKey in the edit form keeps the previously stored secret.
-  const apiKey = patch.apiKey && patch.apiKey.trim() ? patch.apiKey.trim() : providerApiKey(row);
-  if (!apiKey) badRequest("请输入 API Key");
   db.prepare(
-    `UPDATE ai_providers SET name = ?, protocol = ?, base_url = ?, api_key_enc = ?, model = ?,
-       temperature = ?, max_tokens = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
+    `UPDATE ai_providers SET name = ?, protocol = ?, base_url = ?, model = ?,
+       temperature = ?, max_tokens = ?, priority = ?, enabled = ?, updated_at = ?
+     WHERE id = ? AND user_id = ?`,
   ).run(
     patch.name?.trim() || row.name,
     patch.protocol ?? row.protocol,
     patch.baseUrl?.trim() || row.base_url,
-    encryptJson(apiKey),
     patch.model?.trim() || row.model,
     patch.temperature === undefined ? row.temperature : clampNumber(patch.temperature, 0, 2),
     patch.maxTokens === undefined
       ? row.max_tokens
       : Math.round(clampNumber(patch.maxTokens, 1, 32768)),
+    patch.priority === undefined ? row.priority : Math.round(patch.priority),
+    patch.enabled === undefined ? row.enabled : patch.enabled ? 1 : 0,
     nowIso(),
     id,
     userId,
   );
+  if (patch.apiKey && patch.apiKey.trim()) {
+    const primary = primaryKeyRow(getProviderRow(userId, id));
+    if (primary) {
+      db.prepare("UPDATE ai_provider_keys SET api_key_enc = ?, updated_at = ? WHERE id = ?").run(
+        encryptJson(patch.apiKey.trim()),
+        nowIso(),
+        primary.id,
+      );
+    } else {
+      createKey(id, userId, { name: "默认密钥", apiKey: patch.apiKey.trim() });
+    }
+    syncPrimaryLegacyKey(id);
+  }
   return getProviderRow(userId, id);
 }
 
 export function deleteProvider(userId: string, id: string): void {
   getProviderRow(userId, id);
   const run = db.transaction(() => {
-    // Detach sessions so they fall back to the user's newest provider.
+    // Detach sessions so they fall back to the user's first provider in the chain.
     db.prepare("UPDATE chat_sessions SET provider_id = NULL WHERE provider_id = ? AND user_id = ?").run(
       id,
       userId,
     );
+    db.prepare(
+      "DELETE FROM ai_model_mappings WHERE user_id = ? AND (from_provider_id = ? OR to_provider_id = ?)",
+    ).run(userId, id, id);
     db.prepare("DELETE FROM ai_providers WHERE id = ? AND user_id = ?").run(id, userId);
   });
   run();
+}
+
+export function reorderProviders(userId: string, ids: string[]): void {
+  const rows = listProviders(userId);
+  const allowed = new Set(rows.map((row) => row.id));
+  if (ids.length !== rows.length || ids.some((id) => !allowed.has(id))) {
+    badRequest("模型配置顺序不完整");
+  }
+  const update = db.prepare("UPDATE ai_providers SET priority = ?, updated_at = ? WHERE id = ? AND user_id = ?");
+  const now = nowIso();
+  db.transaction(() => ids.forEach((id, index) => update.run(index, now, id, userId)))();
+}
+
+export function resetProviderStatus(userId: string, id: string): void {
+  getProviderRow(userId, id);
+  db.prepare(
+    `UPDATE ai_providers SET status = 'active', cooldown_until = NULL, last_error = NULL,
+       failure_count = 0, updated_at = ? WHERE id = ? AND user_id = ?`,
+  ).run(nowIso(), id, userId);
 }
 
 function clampNumber(value: number, min: number, max: number): number {
@@ -187,6 +269,33 @@ function clampNumber(value: number, min: number, max: number): number {
 /* -------------------------------------------------------------------------- */
 /* Endpoint resolution / protocol adaptation                                   */
 /* -------------------------------------------------------------------------- */
+
+export interface ModelTarget {
+  protocol: AiProtocol;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
+export interface ModelToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+}
+
+export interface ModelToolSpec {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+export interface ModelMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+  toolCalls?: ModelToolCall[];
+  toolCallId?: string;
+  name?: string;
+}
 
 function trimBase(baseUrl: string): string {
   return baseUrl.trim().replace(/\/+$/, "");
@@ -216,9 +325,10 @@ interface ProtocolRequest {
 }
 
 interface BuildOptions {
-  provider: AiProviderRow;
+  target: ModelTarget;
   system?: string;
-  messages: ChatTurn[];
+  messages: ModelMessage[];
+  tools?: ModelToolSpec[];
   maxTokens: number;
   temperature: number;
   stream: boolean;
@@ -243,18 +353,43 @@ function nonEmpty(value: string | undefined): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function buildOpenAiMessages(system: string, turns: ChatTurn[]): Array<{ role: string; content: string }> {
-  const messages: Array<{ role: string; content: string }> = [];
-  if (system) messages.push({ role: "system", content: system });
+function buildOpenAiMessages(
+  system: string,
+  turns: ModelMessage[],
+): Array<Record<string, unknown>> {
+  const messages: Array<Record<string, unknown>> = [];
+  const systemParts: string[] = [];
+  if (system.trim()) systemParts.push(system.trim());
   for (const turn of turns) {
-    const content = nonEmpty(turn.content);
-    if (!content) continue;
     if (turn.role === "system") {
-      // Merge extra system turns into a single leading system message.
-      if (messages[0]?.role === "system") messages[0].content += `\n\n${content}`;
-      else messages.unshift({ role: "system", content });
+      if (turn.content.trim()) systemParts.push(turn.content.trim());
+    }
+  }
+  if (systemParts.length) messages.push({ role: "system", content: systemParts.join("\n\n") });
+  for (const turn of turns) {
+    if (turn.role === "system") continue;
+    const content = nonEmpty(turn.content);
+    if (turn.role === "tool") {
+      messages.push({
+        role: "tool",
+        tool_call_id: turn.toolCallId || "",
+        content: content || "（工具没有返回内容）",
+      });
       continue;
     }
+    if (turn.role === "assistant" && turn.toolCalls?.length) {
+      messages.push({
+        role: "assistant",
+        content: content || null,
+        tool_calls: turn.toolCalls.map((call) => ({
+          id: call.id,
+          type: "function",
+          function: { name: call.name, arguments: call.arguments || "{}" },
+        })),
+      });
+      continue;
+    }
+    if (!content) continue;
     messages.push({ role: turn.role, content });
   }
   if (!messages.some((message) => message.role !== "system")) {
@@ -263,62 +398,119 @@ function buildOpenAiMessages(system: string, turns: ChatTurn[]): Array<{ role: s
   return messages;
 }
 
-function buildAnthropicMessages(
-  turns: ChatTurn[],
-): { system: string; messages: Array<{ role: "user" | "assistant"; content: string }> } {
+interface AnthropicBlock {
+  type: string;
+  text?: string;
+  id?: string;
+  name?: string;
+  input?: unknown;
+  tool_use_id?: string;
+  content?: string;
+}
+
+interface AnthropicTurn {
+  role: "user" | "assistant";
+  content: AnthropicBlock[];
+}
+
+function parseToolArguments(value: string): unknown {
+  try {
+    return JSON.parse(value || "{}") as unknown;
+  } catch {
+    return {};
+  }
+}
+
+function buildAnthropicMessages(turns: ModelMessage[]): {
+  system: string;
+  messages: AnthropicTurn[];
+} {
   const systemParts: string[] = [];
-  const messages: Array<{ role: "user" | "assistant"; content: string }> = [];
+  const messages: AnthropicTurn[] = [];
+  const push = (role: "user" | "assistant", blocks: AnthropicBlock[]): void => {
+    if (!blocks.length) return;
+    const last = messages[messages.length - 1];
+    if (last && last.role === role) last.content.push(...blocks);
+    else messages.push({ role, content: blocks });
+  };
   for (const turn of turns) {
     const content = nonEmpty(turn.content);
-    if (!content) continue;
     if (turn.role === "system") {
-      systemParts.push(content);
+      if (content) systemParts.push(content);
       continue;
     }
-    const last = messages[messages.length - 1];
-    if (last && last.role === turn.role) last.content += `\n\n${content}`;
-    else messages.push({ role: turn.role, content });
+    if (turn.role === "tool") {
+      push("user", [
+        {
+          type: "tool_result",
+          tool_use_id: turn.toolCallId || "",
+          content: content || "（工具没有返回内容）",
+        },
+      ]);
+      continue;
+    }
+    if (turn.role === "assistant") {
+      const blocks: AnthropicBlock[] = [];
+      if (content) blocks.push({ type: "text", text: content });
+      for (const call of turn.toolCalls ?? []) {
+        blocks.push({
+          type: "tool_use",
+          id: call.id,
+          name: call.name,
+          input: parseToolArguments(call.arguments),
+        });
+      }
+      push("assistant", blocks);
+      continue;
+    }
+    if (content) push("user", [{ type: "text", text: content }]);
   }
-  if (messages.length === 0) messages.push({ role: "user", content: "你好" });
-  // Anthropic expects the conversation to start with a user turn.
-  if (messages[0].role !== "user") messages.unshift({ role: "user", content: "继续。" });
+  if (messages.length === 0) messages.push({ role: "user", content: [{ type: "text", text: "你好" }] });
+  if (messages[0].role !== "user") messages.unshift({ role: "user", content: [{ type: "text", text: "继续。" }] });
   return { system: systemParts.join("\n\n"), messages };
 }
 
-function gatewayHeaders(provider: AiProviderRow, sessionId?: string): Record<string, string> {
-  if (!isOpenCodeGo(provider.base_url)) return {};
+function gatewayHeaders(target: ModelTarget, sessionId?: string): Record<string, string> {
+  if (!isOpenCodeGo(target.baseUrl)) return {};
   return {
-    "x-opencode-session": sessionId?.trim() || `kb-${provider.id}`,
+    "x-opencode-session": sessionId?.trim() || `kb-${target.model}`,
     "user-agent": "zhiyu-knowledgebase/1.0",
   };
 }
 
 function buildProtocolRequest(options: BuildOptions): ProtocolRequest {
-  const provider = options.provider;
-  const apiKey = providerApiKey(provider);
-  if (!apiKey) throw new AiError("该模型配置缺少 API Key，请重新填写", 400);
+  const target = options.target;
+  if (!target.apiKey.trim()) throw new AiError("该模型配置缺少 API Key，请重新填写", 400);
   const temperature = clampNumber(options.temperature, 0, 2);
   const maxTokens = Math.round(clampNumber(options.maxTokens, 1, 32768));
-  const extraHeaders = gatewayHeaders(provider, options.sessionId);
+  const extraHeaders = gatewayHeaders(target, options.sessionId);
+  const tools = options.tools ?? [];
 
-  if (provider.protocol === "anthropic") {
+  if (target.protocol === "anthropic") {
     const converted = buildAnthropicMessages([
       ...(options.system ? [{ role: "system" as const, content: options.system }] : []),
       ...options.messages,
     ]);
     const body: Record<string, unknown> = {
-      model: provider.model,
+      model: target.model,
       messages: converted.messages,
       max_tokens: maxTokens,
       temperature: Math.min(temperature, 1),
       stream: options.stream,
     };
     if (converted.system) body.system = converted.system;
+    if (tools.length) {
+      body.tools = tools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        input_schema: tool.parameters,
+      }));
+    }
     return {
-      url: resolveAnthropicEndpoint(provider.base_url),
+      url: resolveAnthropicEndpoint(target.baseUrl),
       headers: {
         "content-type": "application/json",
-        "x-api-key": apiKey,
+        "x-api-key": target.apiKey,
         "anthropic-version": "2023-06-01",
         ...extraHeaders,
       },
@@ -326,20 +518,32 @@ function buildProtocolRequest(options: BuildOptions): ProtocolRequest {
     };
   }
 
+  const body: Record<string, unknown> = {
+    model: target.model,
+    messages: buildOpenAiMessages(options.system ?? "", options.messages),
+    temperature,
+    max_tokens: maxTokens,
+    stream: options.stream,
+  };
+  if (tools.length) {
+    body.tools = tools.map((tool) => ({
+      type: "function",
+      function: {
+        name: tool.name,
+        description: tool.description,
+        parameters: tool.parameters,
+      },
+    }));
+    body.tool_choice = "auto";
+  }
   return {
-    url: resolveOpenAiEndpoint(provider.base_url),
+    url: resolveOpenAiEndpoint(target.baseUrl),
     headers: {
       "content-type": "application/json",
-      authorization: `Bearer ${apiKey}`,
+      authorization: `Bearer ${target.apiKey}`,
       ...extraHeaders,
     },
-    body: {
-      model: provider.model,
-      messages: buildOpenAiMessages(options.system ?? "", options.messages),
-      temperature,
-      max_tokens: maxTokens,
-      stream: options.stream,
-    },
+    body,
   };
 }
 
@@ -392,7 +596,7 @@ function friendlyStatus(status: number): string {
   if (status === 403) return "API Key 没有访问该模型的权限";
   if (status === 404) return "接口地址不存在，请检查 Base URL";
   if (status === 413) return "请求内容过长，请缩短对话或减少资料";
-  if (status === 429) return "请求过于频繁或额度不足，请稍后再试";
+  if (status === 429) return "请求过于频繁，请稍后再试";
   if (status >= 500) return `模型服务异常（HTTP ${status}）`;
   return `模型请求失败（HTTP ${status}）`;
 }
@@ -540,27 +744,64 @@ function textFromContent(content: unknown): string {
   return text;
 }
 
-function extractCompletionText(payload: unknown, protocol: AiProtocol): string {
-  if (!payload || typeof payload !== "object") return "";
+interface CompletionResult {
+  text: string;
+  toolCalls: ModelToolCall[];
+}
+
+function openAiToolCalls(message: Record<string, unknown>): ModelToolCall[] {
+  const calls = message.tool_calls;
+  if (!Array.isArray(calls)) return [];
+  const result: ModelToolCall[] = [];
+  for (const [index, raw] of calls.entries()) {
+    if (!raw || typeof raw !== "object") continue;
+    const call = raw as Record<string, unknown>;
+    const fn = call.function as Record<string, unknown> | undefined;
+    const name = typeof fn?.name === "string" ? fn.name : "";
+    if (!name) continue;
+    result.push({
+      id: typeof call.id === "string" && call.id ? call.id : `call_${index}`,
+      name,
+      arguments: typeof fn?.arguments === "string" ? fn.arguments : JSON.stringify(fn?.arguments ?? {}),
+    });
+  }
+  return result;
+}
+
+function extractCompletion(payload: unknown, protocol: AiProtocol): CompletionResult {
+  if (!payload || typeof payload !== "object") return { text: "", toolCalls: [] };
   const record = payload as Record<string, unknown>;
   if (protocol === "anthropic") {
-    const direct = textFromContent(record.content);
-    if (direct) return direct;
-    return textFromContent(record.completion);
+    const blocks = Array.isArray(record.content) ? (record.content as Array<Record<string, unknown>>) : [];
+    let text = "";
+    const toolCalls: ModelToolCall[] = [];
+    for (const block of blocks) {
+      if (block.type === "text" && typeof block.text === "string") text += block.text;
+      if (block.type === "tool_use" && typeof block.name === "string") {
+        toolCalls.push({
+          id: typeof block.id === "string" ? block.id : `call_${toolCalls.length}`,
+          name: block.name,
+          arguments: JSON.stringify(block.input ?? {}),
+        });
+      }
+    }
+    if (!text) text = textFromContent(record.content);
+    return { text, toolCalls };
   }
   const choices = record.choices;
   if (Array.isArray(choices) && choices.length > 0) {
     const choice = choices[0] as Record<string, unknown>;
     const message = choice.message as Record<string, unknown> | undefined;
     if (message) {
-      const text = textFromContent(message.content);
-      if (text) return text;
+      return {
+        text: textFromContent(message.content) || textFromContent(choice.text),
+        toolCalls: openAiToolCalls(message),
+      };
     }
-    const text = textFromContent(choice.text);
-    if (text) return text;
+    return { text: textFromContent(choice.text), toolCalls: [] };
   }
   // Some compatible gateways return Anthropic-shaped payloads on the OpenAI path.
-  return textFromContent(record.content);
+  return { text: textFromContent(record.content), toolCalls: [] };
 }
 
 function streamError(payload: Record<string, unknown>): AiError {
@@ -573,23 +814,40 @@ function streamError(payload: Record<string, unknown>): AiError {
 
 interface OpenAIChunk {
   choices?: Array<{
-    delta?: { content?: string | null };
-    message?: { content?: unknown };
+    delta?: {
+      content?: string | null;
+      tool_calls?: Array<{
+        index?: number;
+        id?: string;
+        function?: { name?: string; arguments?: string };
+      }>;
+    };
+    message?: { content?: unknown; tool_calls?: unknown };
     text?: string | null;
+    finish_reason?: string | null;
   }>;
   error?: unknown;
 }
 
 interface AnthropicChunk {
   type?: string;
-  delta?: { text?: string | null };
-  content_block?: { text?: string | null };
+  index?: number;
+  delta?: { type?: string; text?: string | null; partial_json?: string | null; stop_reason?: string | null };
+  content_block?: { type?: string; text?: string | null; id?: string; name?: string };
   error?: unknown;
+}
+
+export interface ToolDelta {
+  index: number;
+  id?: string;
+  name?: string;
+  arguments?: string;
 }
 
 interface DeltaResult {
   delta?: string;
   done?: boolean;
+  toolDeltas?: ToolDelta[];
 }
 
 function parseOpenAiChunk(frame: SseFrame): DeltaResult {
@@ -602,8 +860,23 @@ function parseOpenAiChunk(frame: SseFrame): DeltaResult {
   if (chunk.error) throw streamError(chunk as Record<string, unknown>);
   const choice = chunk.choices?.[0];
   if (!choice) return {};
+  if (choice.finish_reason) {
+    // The stream still needs its terminating [DONE] frame; keep reading.
+  }
   const delta = choice.delta?.content ?? choice.text ?? choice.message?.content;
   const text = typeof delta === "string" ? delta : textFromContent(delta);
+  const toolDeltas = choice.delta?.tool_calls ?? [];
+  if (toolDeltas.length) {
+    return {
+      delta: text || undefined,
+      toolDeltas: toolDeltas.map((toolCall, index) => ({
+        index: toolCall.index ?? index,
+        id: toolCall.id,
+        name: toolCall.function?.name,
+        arguments: toolCall.function?.arguments,
+      })),
+    };
+  }
   return text ? { delta: text } : {};
 }
 
@@ -616,12 +889,35 @@ function parseAnthropicChunk(frame: SseFrame): DeltaResult {
   const type = chunk.type ?? frame.event;
   if (type === "error") throw streamError(chunk as Record<string, unknown>);
   if (type === "message_stop") return { done: true };
-  if (type === "content_block_delta") {
-    const text = chunk.delta?.text;
+  if (type === "content_block_start") {
+    const block = chunk.content_block;
+    if (block?.type === "tool_use") {
+      return {
+        toolDeltas: [
+          {
+            index: chunk.index ?? 0,
+            id: block.id,
+            name: block.name,
+            arguments: "",
+          },
+        ],
+      };
+    }
+    const text = block?.text;
     return typeof text === "string" && text ? { delta: text } : {};
   }
-  if (type === "content_block_start") {
-    const text = chunk.content_block?.text;
+  if (type === "content_block_delta") {
+    if (chunk.delta?.type === "input_json_delta") {
+      return {
+        toolDeltas: [
+          {
+            index: chunk.index ?? 0,
+            arguments: chunk.delta.partial_json ?? "",
+          },
+        ],
+      };
+    }
+    const text = chunk.delta?.text;
     return typeof text === "string" && text ? { delta: text } : {};
   }
   return {};
@@ -645,20 +941,61 @@ export interface StreamChatOptions {
   onDelta: (delta: string) => void;
 }
 
+function legacyTarget(provider: AiProviderRow): ModelTarget {
+  const key = primaryKeyRow(provider);
+  return {
+    protocol: provider.protocol,
+    baseUrl: key ? effectiveBaseUrl(provider, key) : provider.base_url,
+    apiKey: key ? keyApiKey(key) : providerApiKey(provider),
+    model: provider.model,
+  };
+}
+
+function asModelMessages(turns: ChatTurn[]): ModelMessage[] {
+  return turns.map((turn) => ({ role: turn.role, content: turn.content }));
+}
+
+export interface ModelTurnOptions {
+  target: ModelTarget;
+  system?: string;
+  messages: ModelMessage[];
+  tools?: ModelToolSpec[];
+  maxTokens?: number;
+  temperature?: number;
+  sessionId?: string;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  onDelta?: (delta: string) => void;
+}
+
+export interface ModelTurnResult {
+  text: string;
+  toolCalls: ModelToolCall[];
+}
+
+function accumulateToolDelta(calls: Map<number, ModelToolCall>, delta: ToolDelta): void {
+  const current = calls.get(delta.index) ?? { id: "", name: "", arguments: "" };
+  if (delta.id) current.id = delta.id;
+  if (delta.name) current.name = delta.name;
+  if (delta.arguments) current.arguments += delta.arguments;
+  calls.set(delta.index, current);
+}
+
 /**
- * Stream an assistant reply. Returns the full accumulated text.
- * Throws AiError with a readable Chinese message on failure.
+ * Run one model turn, streaming text deltas. Returns the accumulated text and
+ * any tool calls the model requested. Throws AiError with a readable message.
  */
-export async function streamChat(options: StreamChatOptions): Promise<string> {
+export async function runModelTurn(options: ModelTurnOptions): Promise<ModelTurnResult> {
   const timeoutMs = options.timeoutMs ?? 120_000;
   const timeout = createTimeoutSignal(timeoutMs, options.signal);
   try {
     const prepared = buildProtocolRequest({
-      provider: options.provider,
+      target: options.target,
       system: options.system,
       messages: options.messages,
-      maxTokens: options.maxTokens ?? options.provider.max_tokens,
-      temperature: options.temperature ?? options.provider.temperature,
+      tools: options.tools,
+      maxTokens: options.maxTokens ?? 4096,
+      temperature: options.temperature ?? 0.3,
       stream: true,
       sessionId: options.sessionId,
     });
@@ -678,30 +1015,54 @@ export async function streamChat(options: StreamChatOptions): Promise<string> {
       if (payload && typeof payload === "object" && (payload as Record<string, unknown>).error) {
         throw streamError(payload as Record<string, unknown>);
       }
-      const content = extractCompletionText(payload, options.provider.protocol);
-      if (!content.trim()) throw new AiError("模型没有返回可用的回答内容");
-      if (content.trim()) options.onDelta(content);
-      return content;
+      const completion = extractCompletion(payload, options.target.protocol);
+      if (completion.text.trim()) options.onDelta?.(completion.text);
+      if (!completion.text.trim() && !completion.toolCalls.length) {
+        throw new AiError("模型没有返回可用的回答内容");
+      }
+      return completion;
     }
     if (!response.body) throw new AiError("模型服务返回了空响应");
 
-    let content = "";
+    let text = "";
+    const calls = new Map<number, ModelToolCall>();
     for await (const frame of readSseFrames(response.body)) {
       if (timeout.signal.aborted) break;
       const result =
-        options.provider.protocol === "anthropic"
+        options.target.protocol === "anthropic"
           ? parseAnthropicChunk(frame)
           : parseOpenAiChunk(frame);
       if (result.done) break;
       if (result.delta) {
-        content += result.delta;
-        options.onDelta(result.delta);
+        text += result.delta;
+        options.onDelta?.(result.delta);
       }
+      for (const toolDelta of result.toolDeltas ?? []) accumulateToolDelta(calls, toolDelta);
     }
-    return content;
+    const toolCalls: ModelToolCall[] = [];
+    for (const [index, call] of [...calls.entries()].sort((a, b) => a[0] - b[0])) {
+      if (!call.name) continue;
+      toolCalls.push({
+        id: call.id || `call_${index}`,
+        name: call.name,
+        arguments: call.arguments || "{}",
+      });
+    }
+    if (!text.trim() && !toolCalls.length) throw new AiError("模型没有返回可用的回答内容");
+    return { text, toolCalls };
   } catch (error) {
     if (options.signal?.aborted) throw new AiError("请求已取消", undefined, true);
-    throw normalizeError(error, timeout.timedOut(), timeoutMs);
+    const normalized = normalizeError(error, timeout.timedOut(), timeoutMs);
+    // Some compatible models reject function definitions even though the rest of
+    // the API works. Fall back to a plain answer instead of failing the chat.
+    if (
+      options.tools?.length &&
+      (normalized.status === 400 || normalized.status === 422) &&
+      /tool|function|unsupported|not support|不支持/i.test(normalized.message)
+    ) {
+      return runModelTurn({ ...options, tools: undefined });
+    }
+    throw normalized;
   } finally {
     timeout.cleanup();
   }
@@ -717,17 +1078,24 @@ export interface CompleteOptions {
   timeoutMs?: number;
 }
 
-/** Non-streaming completion, used by the provider connection test. */
-export async function completeOnce(options: CompleteOptions): Promise<string> {
+export async function completeTurn(options: {
+  target: ModelTarget;
+  system?: string;
+  messages: ModelMessage[];
+  maxTokens?: number;
+  temperature?: number;
+  sessionId?: string;
+  timeoutMs?: number;
+}): Promise<ModelTurnResult> {
   const timeoutMs = options.timeoutMs ?? 20_000;
   const timeout = createTimeoutSignal(timeoutMs);
   try {
     const prepared = buildProtocolRequest({
-      provider: options.provider,
+      target: options.target,
       system: options.system,
       messages: options.messages,
-      maxTokens: options.maxTokens ?? options.provider.max_tokens,
-      temperature: options.temperature ?? options.provider.temperature,
+      maxTokens: options.maxTokens ?? 4096,
+      temperature: options.temperature ?? 0.3,
       stream: false,
       sessionId: options.sessionId,
     });
@@ -743,14 +1111,44 @@ export async function completeOnce(options: CompleteOptions): Promise<string> {
     if (payload && typeof payload === "object" && (payload as Record<string, unknown>).error) {
       throw streamError(payload as Record<string, unknown>);
     }
-    const content = payload ? extractCompletionText(payload, options.provider.protocol) : "";
-    if (content.trim()) return content.trim();
-    throw new AiError("模型没有返回内容");
+    const completion = extractCompletion(payload, options.target.protocol);
+    if (!completion.text.trim() && !completion.toolCalls.length) throw new AiError("模型没有返回内容");
+    return completion;
   } catch (error) {
     throw normalizeError(error, timeout.timedOut(), timeoutMs);
   } finally {
     timeout.cleanup();
   }
+}
+
+/** Stream an assistant reply using the provider's primary key. */
+export async function streamChat(options: StreamChatOptions): Promise<string> {
+  const result = await runModelTurn({
+    target: legacyTarget(options.provider),
+    system: options.system,
+    messages: asModelMessages(options.messages),
+    maxTokens: options.maxTokens ?? options.provider.max_tokens,
+    temperature: options.temperature ?? options.provider.temperature,
+    sessionId: options.sessionId,
+    timeoutMs: options.timeoutMs,
+    signal: options.signal,
+    onDelta: options.onDelta,
+  });
+  return result.text;
+}
+
+/** Non-streaming completion using the provider's primary key. */
+export async function completeOnce(options: CompleteOptions): Promise<string> {
+  const result = await completeTurn({
+    target: legacyTarget(options.provider),
+    system: options.system,
+    messages: asModelMessages(options.messages),
+    maxTokens: options.maxTokens ?? options.provider.max_tokens,
+    temperature: options.temperature ?? options.provider.temperature,
+    sessionId: options.sessionId,
+    timeoutMs: options.timeoutMs,
+  });
+  return result.text.trim();
 }
 
 export interface TestProviderResult {

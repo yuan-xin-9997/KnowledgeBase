@@ -81,8 +81,68 @@ export interface AiProviderRow {
   model: string;
   temperature: number;
   max_tokens: number;
+  priority: number;
+  enabled: number;
+  status: string;
+  cooldown_until: string | null;
+  failure_count: number;
+  last_error: string | null;
+  last_used_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface AiProviderKeyRow {
+  id: string;
+  provider_id: string;
+  user_id: string;
+  name: string;
+  api_key_enc: string;
+  base_url: string | null;
+  priority: number;
+  status: string;
+  cooldown_until: string | null;
+  last_error: string | null;
+  last_error_status: number | null;
+  last_used_at: string | null;
+  last_ok_at: string | null;
+  last_probe_at: string | null;
+  request_count: number;
+  success_count: number;
+  failure_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AiModelMappingRow {
+  id: string;
+  user_id: string;
+  from_provider_id: string;
+  from_model: string;
+  to_provider_id: string;
+  to_model: string;
+  created_at: string;
+}
+
+export interface AiRouteLogRow {
+  id: string;
+  user_id: string;
+  session_id: string | null;
+  scope: string;
+  reason: string;
+  from_provider_id: string | null;
+  from_provider_name: string | null;
+  from_key_id: string | null;
+  from_key_prefix: string | null;
+  from_model: string | null;
+  to_provider_id: string | null;
+  to_provider_name: string | null;
+  to_key_id: string | null;
+  to_key_prefix: string | null;
+  to_model: string | null;
+  status: string;
+  detail: string | null;
+  created_at: string;
 }
 
 export interface ChatSessionRow {
@@ -101,6 +161,8 @@ export interface ChatMessageRow {
   role: "system" | "user" | "assistant";
   content: string;
   citations: string | null;
+  route: string | null;
+  tool_events: string | null;
   created_at: string;
 }
 

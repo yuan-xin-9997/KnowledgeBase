@@ -92,3 +92,19 @@ Jenkins 流水线在停服前使用 SQLite Backup API 在线生成一致性快�
 5. `sudo systemctl start knowledgebase.service`，验证 `/api/health`、网页登录和一条只读 API。
 
 仅回滚代码时，新表可安全保留；如需彻底回滚数据库，应恢复部署前备份，而不是手工删表。
+
+## 会话内工具调用
+
+网页 AI 会话通过同一业务层调用以下工具，行为与 MCP 工具一一对应：
+
+| 工具 | 属性 | 说明 |
+| --- | --- | --- |
+| `search_documents` | 只读 | 检索当前用户文档 |
+| `get_document` | 只读 | 读取文档正文（过长截断） |
+| `list_sources` | 只读 | 列出来源、文档数与同步状态 |
+| `get_sync_job` | 只读 | 查询同步任务 |
+| `create_source` | 写入，需确认 | 创建来源 |
+| `update_source` | 写入，需确认 | 修改来源 |
+| `start_source_sync` | 写入，需确认 | 异步启动同步 |
+
+写工具必须由模型在用户本轮明确同意后传 `confirm=true`；会话会展示工具名称、参数、结果、耗时，并写入审计日志。密钥、密码、Token 等参数在展示和落库前脱敏。删除、批量修改与发布不在会话工具中开放。

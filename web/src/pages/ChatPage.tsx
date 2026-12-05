@@ -107,6 +107,8 @@ export default function ChatPage() {
           role: "assistant",
           content: current.content,
           citations: current.citations,
+          route: current.route,
+          toolEvents: current.toolEvents,
           createdAt: new Date().toISOString(),
           stopped: true,
         },
@@ -162,9 +164,9 @@ export default function ChatPage() {
       .list()
       .then((result) => {
         if (!alive) return;
-        providersRef.current = result.providers;
+        providersRef.current = result.providers.filter((provider) => provider.enabled);
         setProviders(result.providers);
-        setDraftProviderId((prev) => prev ?? result.providers[0]?.id ?? null);
+        setDraftProviderId((prev) => prev ?? result.providers.find((provider) => provider.enabled)?.id ?? null);
       })
       .catch((error: unknown) => {
         if (alive) toast(errorMessage(error, "载入模型配置失败"), "error");
@@ -311,8 +313,15 @@ export default function ChatPage() {
 
   const activeScope = session?.scope ?? draftScope;
   const activeProviderId = session ? session.providerId : draftProviderId;
+  const enabledProviders = useMemo(() => providers.filter((provider) => provider.enabled), [providers]);
+  const providerOptions = useMemo(() => {
+    if (!activeProviderId) return enabledProviders;
+    const current = providers.find((provider) => provider.id === activeProviderId);
+    if (!current || current.enabled) return enabledProviders;
+    return [current, ...enabledProviders];
+  }, [activeProviderId, enabledProviders, providers]);
   const currentProvider = providers.find((provider) => provider.id === activeProviderId) ?? null;
-  const noProvider = !providersLoading && providers.length === 0;
+  const noProvider = !providersLoading && enabledProviders.length === 0;
 
   const scopeDocuments = useMemo(() => {
     return activeScope.documentIds.map(
@@ -445,8 +454,8 @@ export default function ChatPage() {
     const content = input.trim();
     if (!content || streamRef.current !== null) return;
     if (content.length > CHAT_INPUT_LIMIT) return;
-    if (providers.length === 0) {
-      toast("请先在设置中配置模型", "error");
+    if (enabledProviders.length === 0) {
+      toast("请先在设置中配置并启用模型", "error");
       return;
     }
 
@@ -484,7 +493,14 @@ export default function ChatPage() {
     ]);
     setInput("");
     setBannerError(null);
-    updateStream({ content: "", citations: null, sessionId });
+    updateStream({
+      content: "",
+      citations: null,
+      route: null,
+      toolEvents: [],
+      switches: [],
+      sessionId,
+    });
 
     const abort = streamChat(sessionId, content, (event) => {
       switch (event.type) {
@@ -509,6 +525,49 @@ export default function ChatPage() {
         case "citations": {
           const current = streamRef.current;
           if (current) updateStream({ ...current, citations: event.citations });
+          break;
+        }
+        case "route": {
+          const current = streamRef.current;
+          if (current) updateStream({ ...current, route: event.route });
+          break;
+        }
+        case "switch": {
+          const current = streamRef.current;
+          if (current) updateStream({ ...current, switches: [...current.switches, event.event] });
+          break;
+        }
+        case "tool_call": {
+          const current = streamRef.current;
+          if (current) {
+            updateStream({
+              ...current,
+              toolEvents: [
+                ...current.toolEvents,
+                {
+                  id: event.tool.id,
+                  name: event.tool.name,
+                  arguments: event.tool.arguments,
+                  ok: true,
+                  summary: "执行中…",
+                  durationMs: 0,
+                  at: new Date().toISOString(),
+                },
+              ],
+            });
+          }
+          break;
+        }
+        case "tool_result": {
+          const current = streamRef.current;
+          if (current) {
+            updateStream({
+              ...current,
+              toolEvents: current.toolEvents.map((tool) =>
+                tool.id === event.tool.id ? event.tool : tool,
+              ),
+            });
+          }
           break;
         }
         case "done": {
@@ -537,6 +596,8 @@ export default function ChatPage() {
                 role: "assistant",
                 content: current.content,
                 citations: current.citations,
+                route: current.route,
+                toolEvents: current.toolEvents,
                 createdAt: new Date().toISOString(),
                 stopped: true,
               },
@@ -645,19 +706,20 @@ export default function ChatPage() {
               </div>
             </div>
 
-            <div className="relative shrink-0">
+            <div className="relative order-3 w-full shrink-0 sm:order-none sm:w-auto">
               <select
                 value={activeProviderId ?? ""}
                 onChange={(event) => void handleProviderChange(event.target.value)}
-                disabled={providersLoading || providers.length === 0}
+                disabled={providersLoading || enabledProviders.length === 0}
                 title="选择模型"
-                className="select h-8 w-[142px] py-0 pl-2.5 pr-7 text-[11.5px] sm:w-[172px]"
+                className="select w-full py-1.5 pl-2.5 pr-7 text-[11.5px] leading-5 sm:w-[172px]"
               >
-                {providers.length === 0 && <option value="">未配置模型</option>}
-                {providers.length > 0 && !activeProviderId && <option value="">未选择模型</option>}
-                {providers.map((provider) => (
+                {providerOptions.length === 0 && <option value="">未配置模型</option>}
+                {providerOptions.length > 0 && !activeProviderId && <option value="">未选择模型</option>}
+                {providerOptions.map((provider) => (
                   <option key={provider.id} value={provider.id}>
                     {provider.name} · {provider.model}
+                    {provider.enabled ? "" : "（已停用）"}
                   </option>
                 ))}
               </select>

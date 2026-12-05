@@ -22,6 +22,7 @@ import apiV1Routes from "./routes/api-v1.js";
 import { registerMcp } from "./mcp.js";
 import openapi from "./openapi.js";
 import { cleanupInterruptedJobs, startScheduler, stopScheduler } from "./services/sync.js";
+import { startAiHealthProbe } from "./services/ai-gateway.js";
 
 const app = Fastify({
   logger: {
@@ -142,14 +143,17 @@ app.setErrorHandler((error, request, reply) => {
 
 cleanupInterruptedJobs();
 if (config.syncScheduler) startScheduler();
+const stopAiProbe = config.aiHealthProbe ? startAiHealthProbe() : () => {};
 
 app.addHook("onClose", async () => {
+  stopAiProbe();
   stopScheduler();
 });
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info(`received ${signal}, shutting down`);
   try {
+    stopAiProbe();
     stopScheduler();
     await app.close();
   } finally {

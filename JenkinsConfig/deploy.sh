@@ -52,6 +52,7 @@ PORT=36080
 DATA_DIR=$deploy_root/.data
 APP_SECRET=$secret
 SYNC_SCHEDULER=true
+AI_HEALTH_PROBE=true
 TZ=Asia/Shanghai
 EOF
     )

@@ -32,6 +32,7 @@ export const config = {
   syncScheduler: process.env.SYNC_SCHEDULER !== "false",
   logLevel: process.env.LOG_LEVEL || "info",
   apiRateLimit: Number(process.env.API_RATE_LIMIT || 120),
+  aiHealthProbe: process.env.AI_HEALTH_PROBE !== "false",
 };
 
 fs.mkdirSync(config.dataDir, { recursive: true });

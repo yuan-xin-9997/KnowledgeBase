@@ -184,7 +184,12 @@ export const api = {
   tags: { list: () => request<{ tags: Array<{ tag: string; count: number }> }>("/api/tags") },
   stats: () => request<import("./types").Stats>("/api/stats"),
   providers: {
-    list: () => request<{ providers: import("./types").Provider[] }>("/api/providers"),
+    list: () =>
+      request<{
+        providers: import("./types").Provider[];
+        mappings: import("./types").ModelMapping[];
+        routeLogs: import("./types").RouteLog[];
+      }>("/api/providers"),
     create: (input: {
       name: string;
       protocol: string;
@@ -208,6 +213,8 @@ export const api = {
         model?: string;
         temperature?: number;
         maxTokens?: number;
+        priority?: number;
+        enabled?: boolean;
       },
     ) =>
       request<{ provider: import("./types").Provider }>(`/api/providers/${id}`, {
@@ -217,7 +224,91 @@ export const api = {
     remove: (id: string) =>
       request<{ ok: boolean }>(`/api/providers/${id}`, { method: "DELETE" }),
     test: (id: string) =>
-      request<{ ok: boolean; message: string }>(`/api/providers/${id}/test`, { method: "POST" }),
+      request<{
+        ok: boolean;
+        message: string;
+        keys: Array<{ id: string; name: string; ok: boolean; message: string }>;
+      }>(`/api/providers/${id}/test`, { method: "POST" }),
+    reorder: (ids: string[]) =>
+      request<{ providers: import("./types").Provider[] }>("/api/providers/reorder", {
+        method: "POST",
+        body: JSON.stringify({ ids }),
+      }),
+    reset: () =>
+      request<{ providers: import("./types").Provider[] }>("/api/providers/reset", {
+        method: "POST",
+      }),
+    resetOne: (id: string) =>
+      request<{ provider: import("./types").Provider }>(`/api/providers/${id}/reset`, {
+        method: "POST",
+      }),
+    keys: {
+      create: (
+        providerId: string,
+        input: { name?: string; apiKey: string; baseUrl?: string | null; priority?: number },
+      ) =>
+        request<{ key: import("./types").ProviderKey; provider: import("./types").Provider }>(
+          `/api/providers/${providerId}/keys`,
+          { method: "POST", body: JSON.stringify(input) },
+        ),
+      update: (
+        providerId: string,
+        keyId: string,
+        input: {
+          name?: string;
+          apiKey?: string;
+          baseUrl?: string | null;
+          priority?: number;
+          status?: "active" | "cooldown" | "invalid" | "disabled";
+        },
+      ) =>
+        request<{ key: import("./types").ProviderKey; provider: import("./types").Provider }>(
+          `/api/providers/${providerId}/keys/${keyId}`,
+          { method: "PATCH", body: JSON.stringify(input) },
+        ),
+      remove: (providerId: string, keyId: string) =>
+        request<{ ok: boolean; provider: import("./types").Provider }>(
+          `/api/providers/${providerId}/keys/${keyId}`,
+          { method: "DELETE" },
+        ),
+      test: (providerId: string, keyId: string) =>
+        request<{ ok: boolean; message: string }>(
+          `/api/providers/${providerId}/keys/${keyId}/test`,
+          { method: "POST" },
+        ),
+      reset: (providerId: string, keyId: string) =>
+        request<{ provider: import("./types").Provider }>(
+          `/api/providers/${providerId}/keys/${keyId}/reset`,
+          { method: "POST" },
+        ),
+      reorder: (providerId: string, ids: string[]) =>
+        request<{ keys: import("./types").ProviderKey[] }>(
+          `/api/providers/${providerId}/keys/reorder`,
+          { method: "POST", body: JSON.stringify({ ids }) },
+        ),
+    },
+    mappings: {
+      list: () => request<{ mappings: import("./types").ModelMapping[] }>("/api/providers/mappings"),
+      create: (input: {
+        fromProviderId: string;
+        fromModel: string;
+        toProviderId: string;
+        toModel: string;
+      }) =>
+        request<{ mapping: import("./types").ModelMapping; mappings: import("./types").ModelMapping[] }>(
+          "/api/providers/mappings",
+          { method: "POST", body: JSON.stringify(input) },
+        ),
+      remove: (id: string) =>
+        request<{ ok: boolean; mappings: import("./types").ModelMapping[] }>(
+          `/api/providers/mappings/${id}`,
+          { method: "DELETE" },
+        ),
+    },
+    routeLogs: (limit = 50) =>
+      request<{ logs: import("./types").RouteLog[] }>(
+        `/api/providers/route-logs${qs({ limit })}`,
+      ),
   },
   apiCredentials: {
     list: (page = 1, pageSize = 10) => request<{
@@ -267,7 +358,11 @@ export type StreamEvent =
   | { type: "start"; userMessage?: import("./types").ChatMessage; messageId?: string }
   | { type: "delta"; text: string }
   | { type: "citations"; citations: import("./types").Citation[] }
-  | { type: "done"; message: import("./types").ChatMessage }
+  | { type: "route"; route: import("./types").ChatRoute }
+  | { type: "switch"; event: import("./types").ChatSwitchEvent }
+  | { type: "tool_call"; tool: { id: string; name: string; arguments: unknown } }
+  | { type: "tool_result"; tool: import("./types").ChatToolEvent }
+  | { type: "done"; message: import("./types").ChatMessage; switches?: import("./types").ChatSwitchEvent[] }
   | { type: "error"; error: string };
 
 /** Stream an assistant reply over SSE. Returns an abort function. */

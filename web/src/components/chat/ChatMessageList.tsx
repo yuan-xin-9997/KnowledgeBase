@@ -13,7 +13,13 @@ import {
   Sparkles,
   UserRound,
 } from "lucide-react";
-import type { ChatMessage, Citation } from "../../lib/types";
+import type {
+  ChatMessage,
+  ChatRoute,
+  ChatSwitchEvent,
+  ChatToolEvent,
+  Citation,
+} from "../../lib/types";
 import { formatDate } from "../../lib/format";
 
 export interface ChatUiMessage extends ChatMessage {
@@ -23,6 +29,9 @@ export interface ChatUiMessage extends ChatMessage {
 export interface ChatStreamState {
   content: string;
   citations: Citation[] | null;
+  route: ChatRoute | null;
+  toolEvents: ChatToolEvent[];
+  switches: ChatSwitchEvent[];
   messageId?: string;
   sessionId: string;
 }
@@ -156,13 +165,92 @@ function CitationCards({ citations }: { citations: Citation[] }) {
   );
 }
 
+function RouteBadge({
+  route,
+  switches,
+}: {
+  route: ChatRoute | null;
+  switches: ChatSwitchEvent[];
+}) {
+  if (!route) return null;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10.5px] text-[var(--muted-2)]">
+      <span className="rounded-full border border-[var(--line)] bg-[var(--paper-2)] px-2 py-0.5 font-medium text-[var(--muted)]">
+        {route.providerName} · {route.model}
+      </span>
+      <span>密钥 {route.keyPrefix || "••••"}***</span>
+      {route.switched && (
+        <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent-strong)]">
+          自动切换
+        </span>
+      )}
+      {route.note && <span>{route.note}</span>}
+      {switches.length > 0 && (
+        <details className="w-full">
+          <summary className="cursor-pointer select-none">切换记录 {switches.length} 条</summary>
+          <ol className="mt-1 space-y-1">
+            {switches.map((event, index) => (
+              <li key={`${event.at}-${index}`} className="break-words">
+                [{event.scope}] {event.reason}
+                {event.to ? `（当前：${event.to.providerName} / ${event.to.model}）` : ""}
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function ToolTrace({ events }: { events: ChatToolEvent[] }) {
+  if (!events.length) return null;
+  return (
+    <details className="mt-3 rounded-xl border border-[var(--line)] bg-[var(--card)] px-3 py-2 text-[11.5px]">
+      <summary className="cursor-pointer select-none text-[var(--muted)]">
+        工具调用 {events.length} 次
+      </summary>
+      <ol className="mt-2 space-y-2">
+        {events.map((event) => (
+          <li key={event.id} className="rounded-lg bg-[var(--paper-2)] px-2.5 py-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="text-[11px] font-semibold text-[var(--ink)]">{event.name}</code>
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                  event.ok
+                    ? "bg-[var(--success-soft,rgba(34,197,94,0.12))] text-[var(--success,#16a34a)]"
+                    : "bg-[var(--danger-soft,rgba(239,68,68,0.12))] text-[var(--danger,#dc2626)]"
+                }`}
+              >
+                {event.ok ? "成功" : "失败"}
+              </span>
+              <span className="text-[10.5px] text-[var(--muted-2)]">{event.durationMs}ms</span>
+            </div>
+            <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-[10.5px] leading-5 text-[var(--muted)]">
+              {JSON.stringify(event.arguments, null, 2)}
+            </pre>
+            <div className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-[10.5px] leading-5 text-[var(--muted-2)]">
+              {event.summary}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
 function AssistantBody({
   content,
   citations,
+  route,
+  toolEvents,
+  switches,
   streaming,
 }: {
   content: string;
   citations: Citation[] | null;
+  route?: ChatRoute | null;
+  toolEvents?: ChatToolEvent[];
+  switches?: ChatSwitchEvent[];
   streaming?: boolean;
 }) {
   const list = citations ?? EMPTY_CITATIONS;
@@ -197,6 +285,8 @@ function AssistantBody({
         <p className="text-[13px] text-[var(--muted)]">（没有内容）</p>
       )}
       <CitationCards citations={list} />
+      <ToolTrace events={toolEvents ?? []} />
+      <RouteBadge route={route ?? null} switches={switches ?? []} />
     </div>
   );
 }
@@ -249,7 +339,7 @@ export default function ChatMessageList({
 
   useEffect(() => {
     if (stickRef.current) scrollToBottom();
-  }, [messages, stream?.content, stream?.citations]);
+  }, [messages, stream?.content, stream?.citations, stream?.toolEvents.length, stream?.route]);
 
   const empty = messages.length === 0 && !stream;
 
@@ -315,6 +405,8 @@ export default function ChatMessageList({
                   <AssistantBody
                     content={message.content}
                     citations={message.citations}
+                    route={message.route ?? null}
+                    toolEvents={message.toolEvents ?? []}
                     streaming={false}
                   />
                   {message.stopped && (
@@ -332,7 +424,14 @@ export default function ChatMessageList({
               <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--ink)] text-[#f0e5cf]">
                 <Bot size={14} />
               </div>
-              <AssistantBody content={stream.content} citations={stream.citations} streaming />
+              <AssistantBody
+                content={stream.content}
+                citations={stream.citations}
+                route={stream.route}
+                toolEvents={stream.toolEvents}
+                switches={stream.switches}
+                streaming
+              />
             </div>
           )}
         </div>

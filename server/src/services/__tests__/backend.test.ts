@@ -443,6 +443,70 @@ describe("AI scope and protocol handling", () => {
     expect(history.json().messages[1].citations[0].documentId).toBe("private-doc");
   });
 
+  it("manages a key pool and streams tool traces through the chat API", async () => {
+    const added = await app.inject({
+      method: "POST",
+      url: `/api/providers/${provider.id}/keys`,
+      headers: { cookie: ownerCookie },
+      payload: { name: "backup", apiKey: "backup-model-key" },
+    });
+    expect(added.statusCode).toBe(201);
+    const providers = await app.inject({ url: "/api/providers", headers: { cookie: ownerCookie } });
+    expect(providers.json().providers[0].keys).toHaveLength(2);
+    expect(providers.body).not.toContain("backup-model-key");
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/chat/sessions",
+      headers: { cookie: ownerCookie },
+      payload: { providerId: provider.id, scope: { mode: "none" } },
+    });
+    const sessionId = created.json().session.id as string;
+    let call = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      call += 1;
+      if (call === 1) {
+        return new Response(
+          `data: ${JSON.stringify({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    { index: 0, id: "call_sources", function: { name: "list_sources", arguments: "{}" } },
+                  ],
+                },
+              },
+            ],
+          })}\n\ndata: [DONE]\n\n`,
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      }
+      return new Response('data: {"choices":[{"delta":{"content":"已列出你的来源。"}}]}\n\ndata: [DONE]\n\n', {
+        headers: { "content-type": "text/event-stream" },
+      });
+    }));
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/chat/sessions/${sessionId}/messages`,
+      headers: { cookie: ownerCookie },
+      payload: { content: "列出我的来源" },
+    });
+    expect(response.statusCode).toBe(200);
+    const events = response.body
+      .split("\n\n")
+      .filter((part) => part.startsWith("data: "))
+      .map((part) => JSON.parse(part.slice(6)));
+    expect(events.find((event) => event.type === "tool_call").tool.name).toBe("list_sources");
+    expect(events.find((event) => event.type === "tool_result").tool.ok).toBe(true);
+    const route = events.find((event) => event.type === "route").route;
+    expect(route.providerId).toBe(provider.id);
+    expect(route.model).toBe("test-model");
+    const history = await app.inject({ url: `/api/chat/sessions/${sessionId}`, headers: { cookie: ownerCookie } });
+    const assistant = history.json().messages[1];
+    expect(assistant.toolEvents[0].name).toBe("list_sources");
+    expect(assistant.route.model).toBe("test-model");
+  });
+
   it("syncs bundled fictional materials and answers through the offline HTTP fixture with verifiable citations", async () => {
     const fixturePath = new URL("../../../../scripts/demo-model.mjs", import.meta.url).href;
     const { createDemoServer, content } = await import(fixturePath) as {

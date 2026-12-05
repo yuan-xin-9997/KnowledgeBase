@@ -8,11 +8,13 @@ import {
   AiError,
   getLatestProvider,
   getProviderRow,
-  streamChat,
   trimHistory,
   type ChatTurn,
   type Citation,
 } from "../services/ai.js";
+import { runChatAgent } from "../services/chat-agent.js";
+import type { RouteInfo, SwitchEvent } from "../services/ai-gateway.js";
+import type { ChatToolEvent } from "../services/ai-tools.js";
 import {
   fallbackContext,
   normalizeScope,
@@ -68,11 +70,22 @@ function parseCitations(value: string | null): Citation[] | null {
   }
 }
 
+function parseJsonValue<T>(value: string | null): T | null {
+  if (!value) return null;
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return null;
+  }
+}
+
 function publicMessage(row: ChatMessageRow): {
   id: string;
   role: ChatMessageRow["role"];
   content: string;
   citations: Citation[] | null;
+  route: RouteInfo | null;
+  toolEvents: ChatToolEvent[];
   createdAt: string;
 } {
   return {
@@ -80,6 +93,8 @@ function publicMessage(row: ChatMessageRow): {
     role: row.role,
     content: row.content,
     citations: parseCitations(row.citations),
+    route: parseJsonValue<RouteInfo>(row.route),
+    toolEvents: parseJsonValue<ChatToolEvent[]>(row.tool_events) ?? [],
     createdAt: row.created_at,
   };
 }
@@ -274,14 +289,14 @@ export default async function chatRoutes(app: FastifyInstance): Promise<void> {
       context = fallbackContext(error instanceof Error ? error.message : "知识库检索失败");
     }
 
-    let history: Array<{ role: ChatMessageRow["role"]; content: string }>;
+    let history: Array<{ role: "user" | "assistant"; content: string }>;
     try {
       history = db
         .prepare(
           `SELECT role, content FROM chat_messages WHERE session_id = ?
            ORDER BY created_at DESC, rowid DESC LIMIT 10`,
         )
-        .all(session.id) as Array<{ role: ChatMessageRow["role"]; content: string }>;
+        .all(session.id) as Array<{ role: "user" | "assistant"; content: string }>;
     } catch (error) {
       sendError(reply, error);
       return;
@@ -384,19 +399,31 @@ export default async function chatRoutes(app: FastifyInstance): Promise<void> {
 
     let assistantText = "";
     try {
-      assistantText = await streamChat({
-        provider,
-        system: context.systemPrompt,
-        messages,
-        maxTokens: provider.max_tokens,
-        temperature: provider.temperature,
+      const result = await runChatAgent({
+        userId: user.id,
         sessionId: session.id,
+        providerId: session.provider_id,
+        systemPrompt: context.systemPrompt,
+        history,
+        content,
         signal: controller.signal,
         onDelta: (delta) => {
-          assistantText += delta;
           send({ type: "delta", text: delta });
         },
+        onRoute: (route) => {
+          send({ type: "route", route });
+        },
+        onSwitch: (event: SwitchEvent) => {
+          send({ type: "switch", event });
+        },
+        onToolCall: (tool) => {
+          send({ type: "tool_call", tool });
+        },
+        onToolResult: (tool: ChatToolEvent) => {
+          send({ type: "tool_result", tool });
+        },
       });
+      assistantText = result.text;
 
       if (!assistantText.trim()) {
         send({ type: "error", error: "模型没有返回内容，请检查模型配置或稍后重试" });
@@ -405,12 +432,24 @@ export default async function chatRoutes(app: FastifyInstance): Promise<void> {
         const citationsJson = context.citations.length
           ? JSON.stringify(context.citations)
           : null;
+        const routeJson = result.route ? JSON.stringify(result.route) : null;
+        const toolEventsJson = result.toolEvents.length
+          ? JSON.stringify(result.toolEvents)
+          : null;
         try {
           const run = db.transaction(() => {
             db.prepare(
-              `INSERT INTO chat_messages(id, session_id, role, content, citations, created_at)
-               VALUES(?, ?, 'assistant', ?, ?, ?)`,
-            ).run(assistantMessageId, session.id, assistantText, citationsJson, doneAt);
+              `INSERT INTO chat_messages(id, session_id, role, content, citations, route, tool_events, created_at)
+               VALUES(?, ?, 'assistant', ?, ?, ?, ?, ?)`,
+            ).run(
+              assistantMessageId,
+              session.id,
+              assistantText,
+              citationsJson,
+              routeJson,
+              toolEventsJson,
+              doneAt,
+            );
             db.prepare("UPDATE chat_sessions SET updated_at = ? WHERE id = ? AND user_id = ?").run(
               doneAt,
               session.id,
@@ -425,8 +464,11 @@ export default async function chatRoutes(app: FastifyInstance): Promise<void> {
               role: "assistant",
               content: assistantText,
               citations: context.citations.length ? context.citations : null,
+              route: result.route,
+              toolEvents: result.toolEvents,
               createdAt: doneAt,
             },
+            switches: result.switches,
           });
         } catch (error) {
           request.log.error({ err: error }, "failed to persist assistant message");

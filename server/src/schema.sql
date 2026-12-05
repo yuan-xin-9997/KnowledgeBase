@@ -207,3 +207,61 @@ CREATE TABLE IF NOT EXISTS sync_items (
 );
 
 CREATE TABLE IF NOT EXISTS folder_cache_ready (source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE);
+
+CREATE TABLE IF NOT EXISTS ai_provider_keys (
+  id TEXT PRIMARY KEY,
+  provider_id TEXT NOT NULL REFERENCES ai_providers(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL DEFAULT '',
+  api_key_enc TEXT NOT NULL,
+  base_url TEXT,
+  priority INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'active',
+  cooldown_until TEXT,
+  last_error TEXT,
+  last_error_status INTEGER,
+  last_used_at TEXT,
+  last_ok_at TEXT,
+  last_probe_at TEXT,
+  request_count INTEGER NOT NULL DEFAULT 0,
+  success_count INTEGER NOT NULL DEFAULT 0,
+  failure_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_provider_keys_provider ON ai_provider_keys(provider_id, priority, created_at);
+CREATE INDEX IF NOT EXISTS idx_ai_provider_keys_user ON ai_provider_keys(user_id);
+
+CREATE TABLE IF NOT EXISTS ai_model_mappings (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  from_provider_id TEXT NOT NULL,
+  from_model TEXT NOT NULL,
+  to_provider_id TEXT NOT NULL,
+  to_model TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE(user_id, from_provider_id, from_model, to_provider_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ai_model_mappings_user ON ai_model_mappings(user_id);
+
+CREATE TABLE IF NOT EXISTS ai_route_logs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  session_id TEXT,
+  scope TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  from_provider_id TEXT,
+  from_provider_name TEXT,
+  from_key_id TEXT,
+  from_key_prefix TEXT,
+  from_model TEXT,
+  to_provider_id TEXT,
+  to_provider_name TEXT,
+  to_key_id TEXT,
+  to_key_prefix TEXT,
+  to_model TEXT,
+  status TEXT NOT NULL,
+  detail TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_route_logs_user ON ai_route_logs(user_id, created_at DESC);
