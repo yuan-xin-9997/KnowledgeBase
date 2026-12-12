@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { cleanExcerpt, externalUrl, loadSavedViews, savedQuery, storeSavedViews, documentImageUrl, visibleFolders, readPreference, writePreference, folderStateKey, citationLink } from "../web/src/lib/library.ts";
+import { cleanExcerpt, externalUrl, loadSavedViews, savedQuery, storeSavedViews, documentImageUrl, visibleFolders, readPreference, writePreference, folderStateKey, citationLink, documentPathSegments, folderBrowseUrl } from "../web/src/lib/library.ts";
 
 const preview = cleanExcerpt("# 阅读资料\n[mp.weixin.qq.com](https://example.com/" + "x".repeat(500) + ")\n**可读的正文**", "阅读资料");
 assert.equal(preview, "可读的正文");
@@ -39,6 +39,11 @@ assert.equal(documentImageUrl("javascript:alert(1)", localDoc), undefined);
 assert.equal(documentImageUrl("https://cdn.example/image.png", localDoc), "https://cdn.example/image.png");
 assert.equal(documentImageUrl("../image.png", { ...localDoc, sourceType: "cubox", url: "https://example.com/a/page" }), "https://example.com/image.png");
 assert.equal(savedQuery(new URLSearchParams("sourceId=s&folder=a%2Fb")), "sourceId=s&folder=a%2Fb");
+assert.deepEqual(documentPathSegments("资料\\金融/2026//年度.pdf"), ["资料", "金融", "2026", "年度.pdf"]);
+assert.deepEqual(documentPathSegments(null), []);
+assert.deepEqual(documentPathSegments("/"), []);
+assert.equal(folderBrowseUrl("s 1", "资料/2026"), "/library?sourceId=s+1&folder=%E8%B5%84%E6%96%99%2F2026");
+assert.equal(folderBrowseUrl("s1"), "/library?sourceId=s1");
 
 const folders = ["a", "a/b", "a/b/c", "a/d", "ab", "ab/e"];
 assert.deepEqual(visibleFolders(folders, new Set(["a"])).map(row => row.path), ["a", "ab", "ab/e"]);

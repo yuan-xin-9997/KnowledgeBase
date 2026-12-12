@@ -74,6 +74,14 @@ export function writePreference(key: string, value: unknown): void {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Reading remains available when storage is full or disabled. */ }
 }
 export function folderStateKey(userId: string, sourceId: string): string { return `kb:folders:${userId}:${sourceId}`; }
+export function documentPathSegments(path: string | null | undefined): string[] {
+  return (path || "").replace(/\\/g, "/").split("/").map(part => part.trim()).filter(Boolean);
+}
+export function folderBrowseUrl(sourceId: string, folder = ""): string {
+  const params = new URLSearchParams({ sourceId });
+  if (folder) params.set("folder", folder);
+  return "/library?" + params.toString();
+}
 export function citationLink(citation: { documentId: string; excerpt?: string }): string {
   return `/library?doc=${encodeURIComponent(citation.documentId)}` + (citation.excerpt ? `&passage=${encodeURIComponent(citation.excerpt)}` : "");
 }

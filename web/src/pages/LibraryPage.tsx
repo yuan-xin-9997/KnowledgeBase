@@ -2,7 +2,7 @@ import FolderNavigation from "../components/library/FolderNavigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AlertCircle, ArrowDownWideNarrow, BookOpen, BookmarkPlus, ChevronLeft, ChevronRight,
-  FileText, FolderOpen, RefreshCw, Search, SlidersHorizontal, X } from "lucide-react";
+  FileText, FolderOpen, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, SlidersHorizontal, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../components/Toast";
 import Highlight from "../components/library/Highlight";
@@ -46,6 +46,8 @@ export default function LibraryPage() {
   const [viewName, setViewName] = useState("");
   const [reload, setReload] = useState(0);
   const [dismissed, setDismissed] = useState(false);
+  const [listHidden, setListHidden] = useState(() => readPreference<boolean>(`kb:ui:list-hidden:${user?.id ?? "guest"}`, false) === true);
+  useEffect(() => { if (user) writePreference(`kb:ui:list-hidden:${user.id}`, listHidden); }, [listHidden, user]);
   const listScroll = useRef<HTMLDivElement>(null);
   const requestId = useRef(0);
   const loadedKey = useRef("");
@@ -113,7 +115,7 @@ export default function LibraryPage() {
     setParams(previous => { const next = new URLSearchParams(previous); next.set("page", String(value)); next.delete("doc"); return next; });
   };
   const reset = () => { setInput(""); setDismissed(false); setParams({}); };
-  return <div className={"library-workspace " + (selectedId ? "has-selection" : "")}>
+  return <div className={"library-workspace " + (selectedId ? "has-selection " : "") + (listHidden ? "list-hidden" : "")}>
     <section className={"library-list-column " + (!selectedId || dismissed ? "wide-list" : "")} aria-label="文档列表" onKeyDown={event => {
       const target = event.target as HTMLElement;
       if (target.matches("input, textarea, select") || target.isContentEditable || !items.length || loading) return;
@@ -125,7 +127,8 @@ export default function LibraryPage() {
     }}>
       <header className="library-list-header">
         <div className="library-heading"><div><span className="library-eyebrow">我的知识空间</span><h1>{heading}</h1></div>
-          <div><button className="icon-button" aria-label="保存当前筛选" title="保存筛选到此浏览器" onClick={() => { setViewName(q || heading); setSaveOpen(value => !value); }}><BookmarkPlus size={17} /></button>
+          <div><button className="icon-button library-collapse-button" aria-label="隐藏文档列表" title="隐藏文档列表" onClick={() => setListHidden(true)}><PanelLeftClose size={16} /></button>
+          <button className="icon-button" aria-label="保存当前筛选" title="保存筛选到此浏览器" onClick={() => { setViewName(q || heading); setSaveOpen(value => !value); }}><BookmarkPlus size={17} /></button>
           <button className="icon-button" aria-label="刷新文档" title="刷新文档" disabled={loading} onClick={() => setReload(value => value + 1)}><RefreshCw size={16} className={loading ? "spin" : ""} /></button></div>
         </div>
         <form className="library-search" onSubmit={event => { event.preventDefault(); patch({ q: input.trim() || null }); }}>
@@ -191,9 +194,12 @@ export default function LibraryPage() {
         <div><button aria-label="上一页" disabled={page <= 1 || loading} onClick={() => goToPage(page - 1)}><ChevronLeft size={15} /></button><button aria-label="下一页" disabled={page >= totalPages || loading} onClick={() => goToPage(page + 1)}><ChevronRight size={15} /></button></div>
       </footer>
     </section>
-    <ReaderPane folder={folder} query={q} passage={params.get("passage") || ""} id={selectedId} onClose={() => {
-      setDismissed(true); setParams(previous => { const next = new URLSearchParams(previous); next.delete("doc"); return next; }, { replace: true });
-    }} onPrevious={currentIndex > 0 ? () => selectDocument(items[currentIndex - 1].id) : undefined}
+    <ReaderPane folder={folder} query={q} passage={params.get("passage") || ""} id={selectedId} listHidden={listHidden}
+      onToggleList={() => setListHidden(value => !value)} onClose={() => {
+        setDismissed(true);
+        if (listHidden) setListHidden(false);
+        setParams(previous => { const next = new URLSearchParams(previous); next.delete("doc"); return next; }, { replace: true });
+      }} onPrevious={currentIndex > 0 ? () => selectDocument(items[currentIndex - 1].id) : undefined}
       onNext={currentIndex >= 0 && currentIndex < items.length - 1 ? () => selectDocument(items[currentIndex + 1].id) : undefined}
       onTag={value => patch({ tag: value })} />
   </div>;

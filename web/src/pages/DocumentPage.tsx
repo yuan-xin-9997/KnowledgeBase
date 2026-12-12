@@ -1,4 +1,5 @@
 import DocumentPreview from "../components/library/DocumentPreview";
+import DocumentOrigin from "../components/library/DocumentOrigin";
 import { previewKind } from "../lib/documentPreview";
 import ReadingBody from "../components/library/ReadingBody";
 import { useEffect, useState, type ReactNode } from "react";
@@ -238,9 +239,9 @@ export default function DocumentPage() {
             ))}
           </div>
 
-          <h1 className="mt-3.5 font-display text-[27px] font-semibold leading-[1.3] tracking-tight text-[var(--ink)] lg:text-[32px]">
-            {doc.title}
-          </h1>
+          <DocumentOrigin doc={doc} showSource={false} />
+
+          <h1 className="mt-3.5 font-display text-[27px] font-semibold leading-[1.3] tracking-tight text-[var(--ink)] lg:text-[32px]">{doc.title}</h1>
 
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-[var(--muted-2)]">
             {doc.author && (
@@ -338,6 +339,9 @@ export default function DocumentPage() {
                   <span className="ml-1.5 text-[11px] text-[var(--muted-2)]">
                     {sourceTypeLabel(doc.sourceType)}
                   </span>
+                </MetaRow>
+                <MetaRow label="相对路径">
+                  <span className="break-all">{doc.relativePath}</span>
                 </MetaRow>
                 <MetaRow label="类型">{kindLabel(doc.kind)}</MetaRow>
                 <MetaRow label="外部 ID">

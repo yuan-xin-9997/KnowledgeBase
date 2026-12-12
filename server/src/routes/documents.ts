@@ -1,5 +1,6 @@
 import { sourceFolders } from "../services/folders.js";
 import { markdownImages, sourceDocumentPath } from "../services/document-images.js";
+import { documentPathInfo } from "../services/document-meta.js";
 import { getSourceRow, sourceConfig } from "../services/sources.js";
 import { parseLocalConfig } from "../connectors/local.js";
 import { createClient, parseSmbConfig } from "../connectors/smb.js";
@@ -188,6 +189,12 @@ export default async function documentRoutes(app: FastifyInstance): Promise<void
     } catch {
       metadata = null;
     }
+    let basePath = "";
+    if (row.source_type === "smb") {
+      try { basePath = parseSmbConfig(sourceConfig(getSourceRow(user.id, row.source_id))).basePath; }
+      catch { /* An unavailable source still renders its indexed location. */ }
+    }
+    const location = documentPathInfo(row.metadata, row.external_id, row.kind, row.title, basePath);
     reply.send({
       document: {
         id: row.id,
@@ -209,6 +216,8 @@ export default async function documentRoutes(app: FastifyInstance): Promise<void
         sourceCreatedAt: row.source_created_at,
         sourceUpdatedAt: row.source_updated_at,
         filePath: row.file_path,
+        folder: location.folder,
+        relativePath: location.relativePath,
         metadata,
         tags: tagsOf(row.id),
         createdAt: row.created_at,

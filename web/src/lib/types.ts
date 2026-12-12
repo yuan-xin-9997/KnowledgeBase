@@ -104,6 +104,8 @@ export interface DocumentDetail {
   sourceCreatedAt: string | null;
   sourceUpdatedAt: string | null;
   filePath: string | null;
+  folder: string;
+  relativePath: string;
   metadata: Record<string, unknown> | null;
   tags: string[];
   createdAt: string;

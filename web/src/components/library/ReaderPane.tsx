@@ -1,18 +1,20 @@
 import DocumentPreview from "./DocumentPreview";
+import DocumentOrigin from "./DocumentOrigin";
 import { previewKind } from "../../lib/documentPreview";
 import ReadingBody from "./ReadingBody";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, ArrowUpRight, Bot, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Download,
-  ExternalLink, FileText, Loader2, Maximize2, RefreshCw, X } from "lucide-react";
+  ExternalLink, FileText, Loader2, Maximize2, PanelLeftClose, PanelLeftOpen, RefreshCw, X } from "lucide-react";
 import { api } from "../../lib/api";
 import type { DocumentDetail } from "../../lib/types";
 import { externalUrl } from "../../lib/library";
-import { formatBytes, formatDate, sourceTypeLabel } from "../../lib/format";
+import { formatBytes, formatDate } from "../../lib/format";
 import ReaderAssistant from "./ReaderAssistant";
 
-export default function ReaderPane({ id, onClose, onPrevious, onNext, onTag, folder = "", query = "", passage = "" }: {
+export default function ReaderPane({ id, onClose, onPrevious, onNext, onTag, folder = "", query = "", passage = "", listHidden = false, onToggleList }: {
   folder?: string; query?: string; passage?: string; id: string | null; onClose: () => void; onPrevious?: () => void; onNext?: () => void; onTag: (tag: string) => void;
+  listHidden?: boolean; onToggleList?: () => void;
 }) {
   const [doc, setDoc] = useState<DocumentDetail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -31,13 +33,19 @@ export default function ReaderPane({ id, onClose, onPrevious, onNext, onTag, fol
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [id, retry]);
-  if (!id) return <section className="reader-pane reader-placeholder"><span className="reader-placeholder-icon"><BookPlaceholder /></span><h2>留一段时间，读点有价值的内容</h2><p>从左侧选择一篇文章或专业文档。<br />在这里阅读、查找原文，也可以让 AI 帮你理解。</p><div><kbd>↑</kbd><kbd>↓</kbd><span>浏览列表</span></div></section>;
+  if (!id) return <section className="reader-pane reader-placeholder">
+    {listHidden && onToggleList && <button className="reader-list-reveal" onClick={onToggleList}><PanelLeftOpen size={15} />显示文档列表</button>}
+    <span className="reader-placeholder-icon"><BookPlaceholder /></span><h2>留一段时间，读点有价值的内容</h2><p>从左侧选择一篇文章或专业文档。<br />在这里阅读、查找原文，也可以让 AI 帮你理解。</p><div><kbd>↑</kbd><kbd>↓</kbd><span>浏览列表</span></div>
+  </section>;
   const original = externalUrl(doc?.url);
   const fullContent = doc?.content || "";
   const content = fullContent;
   return <section className={"reader-pane " + (assistant ? "with-assistant" : "")} aria-label="文档阅读预览">
     <div className="reader-toolbar">
       <div className="reader-toolbar-nav">
+        {onToggleList && <button className="reader-list-toggle" aria-label={listHidden ? "显示文档列表" : "隐藏文档列表"} title={listHidden ? "显示文档列表" : "隐藏文档列表"} onClick={onToggleList}>
+          {listHidden ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+        </button>}
         <button className="reader-back" aria-label="返回文档列表" onClick={onClose}><ArrowLeft size={17} /></button>
         <span className="reader-trail"><span>{doc?.sourceName || "正在打开"}</span><ChevronRight size={12} /><span>阅读</span></span>
       </div>
@@ -53,14 +61,14 @@ export default function ReaderPane({ id, onClose, onPrevious, onNext, onTag, fol
       : error || !doc ? <div className="reader-loading" role="alert"><FileText size={28} /><h3>这篇文档暂时无法打开</h3><p>{error}</p><button className="btn btn-ghost btn-sm" onClick={() => setRetry(value => value + 1)}><RefreshCw size={14} />重新加载</button></div>
       : <div ref={scroll} className="reader-scroll">
         <article className="reading-document">
-          <div className="reading-kicker"><span className={"source-dot " + (doc.sourceType === "cubox" ? "violet" : "")} />{sourceTypeLabel(doc.sourceType)}<span>·</span>{doc.mimeType?.includes("pdf") ? "PDF 文档" : doc.kind === "article" ? "文章" : "专业资料"}</div>
+          <DocumentOrigin doc={doc} />
           <h1>{doc.title}</h1>
           <div className="reading-meta"><span><CalendarDays size={13} />{formatDate(doc.sourceCreatedAt || doc.publishedAt || doc.createdAt)}</span>
             {doc.author && <span>{doc.author}</span>}
             <span>{doc.size ? formatBytes(doc.size) : fullContent.length.toLocaleString("zh-CN") + " 字符"}</span>
             <button onClick={() => setShowInfo(value => !value)} aria-expanded={showInfo}>详细信息<ChevronDown size={12} /></button>
           </div>
-          {showInfo && <dl className="reading-info"><div><dt>来源</dt><dd>{doc.sourceName}</dd></div><div><dt>最近更新</dt><dd>{formatDate(doc.updatedAt, true)}</dd></div><div><dt>正文长度</dt><dd>{fullContent.length.toLocaleString("zh-CN")} 字符</dd></div><div><dt>原始位置</dt><dd>{doc.description || doc.externalId}</dd></div></dl>}
+          {showInfo && <dl className="reading-info"><div><dt>来源</dt><dd>{doc.sourceName}</dd></div><div><dt>相对路径</dt><dd>{doc.relativePath}</dd></div><div><dt>最近更新</dt><dd>{formatDate(doc.updatedAt, true)}</dd></div><div><dt>正文长度</dt><dd>{fullContent.length.toLocaleString("zh-CN")} 字符</dd></div><div><dt>原始位置</dt><dd>{doc.description || doc.externalId}</dd></div></dl>}
           <div className="reading-actions">
             {original && <a href={original} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />查看原网页<ArrowUpRight size={12} /></a>}
             {doc.fileAvailable && <a href={api.documents.fileUrl(doc.id)} target="_blank" rel="noopener noreferrer"><Download size={13} />打开原文件<ArrowUpRight size={12} /></a>}
