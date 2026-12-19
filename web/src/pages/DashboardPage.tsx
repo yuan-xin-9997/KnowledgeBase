@@ -234,7 +234,7 @@ export default function DashboardPage() {
                 <EmptyState
                   icon={Database}
                   title="从一个来源开始"
-                  description="接入本地目录、SMB 共享、Cubox 或语雀后，内容会自动汇入知识库，出现在这里。"
+                  description="接入本地目录、SMB 共享、Cubox、语雀或扫描全能王后，内容会自动汇入知识库，出现在这里。"
                   action={
                     <Link to="/sources" className="btn btn-accent">
                       添加信息来源

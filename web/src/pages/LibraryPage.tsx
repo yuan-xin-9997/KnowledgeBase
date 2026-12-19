@@ -175,7 +175,7 @@ export default function LibraryPage() {
       <div className="library-items" ref={listScroll} role="listbox" aria-label="知识库文档" aria-busy={loading} tabIndex={0}>
         {loading ? <div className="library-list-skeleton">{[1,2,3,4,5,6].map(value => <div key={value}><span className="skeleton" /><span className="skeleton" /><span className="skeleton" /></div>)}</div>
           : error ? <div className="library-empty" role="alert"><AlertCircle size={26} /><h2>资料暂时没能加载</h2><p>{error}</p><button className="btn btn-ghost btn-sm" onClick={() => setReload(value => value + 1)}>重新加载</button></div>
-          : !items.length ? <div className="library-empty"><FolderOpen size={29} /><h2>{q || activeFilters ? "没有匹配的资料" : "把你的知识连接到这里"}</h2><p>{q || activeFilters ? "试试更短的关键词，或调整筛选条件。" : "接入 Cubox、NAS 或语雀，文章与文档就会出现在这里。"}</p>{q || activeFilters ? <button className="btn btn-ghost btn-sm" onClick={reset}>清除筛选</button> : <Link to="/sources" className="btn btn-primary btn-sm">添加信息来源</Link>}</div>
+          : !items.length ? <div className="library-empty"><FolderOpen size={29} /><h2>{q || activeFilters ? "没有匹配的资料" : "把你的知识连接到这里"}</h2><p>{q || activeFilters ? "试试更短的关键词，或调整筛选条件。" : "接入 Cubox、NAS、语雀或扫描全能王，文章与文档就会出现在这里。"}</p>{q || activeFilters ? <button className="btn btn-ghost btn-sm" onClick={reset}>清除筛选</button> : <Link to="/sources" className="btn btn-primary btn-sm">添加信息来源</Link>}</div>
           : items.map(item => {
             const excerpt = cleanExcerpt(item.snippet, item.title);
             const isPdf = item.mimeType?.includes("pdf");

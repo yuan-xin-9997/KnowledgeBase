@@ -1,4 +1,4 @@
-import { Bookmark, BookOpen, FolderOpen, Server, type LucideIcon } from "lucide-react";
+import { Bookmark, BookOpen, FolderOpen, ScanLine, Server, type LucideIcon } from "lucide-react";
 import { ApiError } from "../../lib/api";
 import type { Source, SourceType } from "../../lib/types";
 
@@ -34,9 +34,15 @@ export const fallbackSourceTypes: SourceTypeMeta[] = [
     description: "使用 Token 同步语雀知识库文档，支持限定仓库范围。",
     icon: BookOpen,
   },
+  {
+    type: "camscanner",
+    label: "扫描全能王",
+    description: "使用网页版 Token 同步扫描全能王云端文档与 OCR 文本。",
+    icon: ScanLine,
+  },
 ];
 
-const SOURCE_TYPE_SET = new Set<string>(["local", "smb", "cubox", "yuque"]);
+const SOURCE_TYPE_SET = new Set<string>(["local", "smb", "cubox", "yuque", "camscanner"]);
 
 export function isSourceType(value: string): value is SourceType {
   return SOURCE_TYPE_SET.has(value);
@@ -70,6 +76,7 @@ export const sourceTypeChipClass: Record<SourceType, string> = {
   smb: "bg-[#e8f0ef] text-[var(--teal)] border border-[#d3e2df]",
   cubox: "bg-[#f5eadc] text-[#8a5a2b] border border-[#ead7c1]",
   yuque: "chip-success",
+  camscanner: "bg-[#e8efff] text-[#365a9d] border border-[#d3dff7]",
 };
 
 export interface StatusMeta {
@@ -236,6 +243,8 @@ export function sourceLocation(source: Source): string {
       if (repos) return `语雀 · ${repos} 个知识库`;
       return "语雀 · 自动识别账号";
     }
+    case "camscanner":
+      return `扫描全能王 · ${source.config.international === true || source.config.international === "true" ? "国际版" : "国内版"}`;
     default:
       return "";
   }

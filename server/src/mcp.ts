@@ -37,7 +37,7 @@ function buildServer(ctx: Context): McpServer {
   }, async ({ id }) => ctx.scopes.includes("jobs:read") ? json({ job: getExternalJob(ctx.userId, id) }) : denied("jobs:read"));
   server.registerTool("create_source", {
     description: "创建信息来源。必须显式确认；密钥只用于保存，不会写入审计日志。",
-    inputSchema: z.object({ name: z.string().min(1).max(100), type: z.enum(["local", "smb", "cubox", "yuque"]), config: z.record(z.string(), z.unknown()).default({}), enabled: z.boolean().optional(), syncIntervalMinutes: z.number().int().min(0).max(43200).optional(), idempotencyKey: z.string().min(8).max(128), confirm: z.literal(true) }),
+    inputSchema: z.object({ name: z.string().min(1).max(100), type: z.enum(["local", "smb", "cubox", "yuque", "camscanner"]), config: z.record(z.string(), z.unknown()).default({}), enabled: z.boolean().optional(), syncIntervalMinutes: z.number().int().min(0).max(43200).optional(), idempotencyKey: z.string().min(8).max(128), confirm: z.literal(true) }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async (input) => {
     if (!ctx.scopes.includes("sources:write")) return denied("sources:write");

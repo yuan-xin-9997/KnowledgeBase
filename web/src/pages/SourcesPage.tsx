@@ -53,11 +53,11 @@ export default function SourcesPage() {
     finally { setJobsLoading(false); }
   };
   return <div>
-    <PageHeader eyebrow="Sources" title="信息来源" description="连接 NAS、SMB、Cubox、语雀，持续汇集你的知识。" actions={<button className="btn btn-primary btn-sm" onClick={() => edit(null)}><Plus size={14} />添加来源</button>} />
+    <PageHeader eyebrow="Sources" title="信息来源" description="连接 NAS、SMB、Cubox、语雀或扫描全能王，持续汇集你的知识。" actions={<button className="btn btn-primary btn-sm" onClick={() => edit(null)}><Plus size={14} />添加来源</button>} />
     <div className="px-6 py-7 lg:px-10">
       {editorOpen && <SourceEditor key={editing?.id ?? "new"} source={editing} isAdmin={isAdmin} onCancel={() => setEditorOpen(false)} onSaved={() => { setEditorOpen(false); setEditing(null); toast("来源已保存，点击同步开始收录", "success"); void load(); }} />}
       {error && <p role="alert" className="mb-4 text-sm text-[var(--danger)]">{error}<button className="ml-3 underline" onClick={() => void load()}>重新加载</button></p>}
-      {loading ? <Spinner /> : sources.length === 0 ? <EmptyState icon={Database} title="还没有连接任何来源" description="添加 NAS 专业资料目录或 Cubox，开始构建你的知识库。" action={<button className="btn btn-accent" onClick={() => edit(null)}>添加第一个来源</button>} /> : <div className="grid gap-4 xl:grid-cols-2">
+      {loading ? <Spinner /> : sources.length === 0 ? <EmptyState icon={Database} title="还没有连接任何来源" description="添加 NAS 专业资料目录、Cubox 或扫描全能王，开始构建你的知识库。" action={<button className="btn btn-accent" onClick={() => edit(null)}>添加第一个来源</button>} /> : <div className="grid gap-4 xl:grid-cols-2">
         {sources.map((source) => {
           const status = sourceStatus(source);
           const running = Boolean(source.activeJob);

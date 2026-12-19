@@ -62,6 +62,7 @@ export function sourceTypeLabel(type: string): string {
     smb: "SMB 共享",
     cubox: "Cubox",
     yuque: "语雀",
+    camscanner: "扫描全能王",
   };
   return map[type] ?? type;
 }

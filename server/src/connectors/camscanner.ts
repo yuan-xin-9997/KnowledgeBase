@@ -1,0 +1,512 @@
+import type { Connector, LoadedContent, ScanItem, SyncContext } from "./types.js";
+
+const DOMESTIC_API = "https://cs8.intsig.net/sync";
+const INTERNATIONAL_API = "https://d82.intsig.net/sync";
+const WEB_ORIGIN = "https://www.camscanner.com";
+const DEFAULT_MAX_DOCS = 5000;
+const MAX_DOCS = 50_000;
+const REQUEST_TIMEOUT_MS = 30_000;
+const TOKEN_ERROR = "扫描全能王登录 Token 无效或已过期，请重新登录网页版后更新 Token";
+
+type JsonObject = Record<string, unknown>;
+type QueryValue = string | number | boolean | null | undefined;
+
+export interface CamScannerConfig {
+  token: string;
+  international: boolean;
+  maxDocs: number;
+}
+
+interface ListedDocument {
+  id: string;
+  doc: JsonObject;
+}
+
+interface DocumentListResult {
+  documents: ListedDocument[];
+  invalidCount: number;
+}
+
+function isRecord(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function textValue(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function numberValue(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim()) {
+    const number = Number(value);
+    if (Number.isFinite(number)) return number;
+  }
+  return undefined;
+}
+
+export function parseCamScannerConfig(config: Record<string, unknown>): CamScannerConfig {
+  const token = textValue(config.token);
+  if (!token) throw new Error("请填写扫描全能王网页版登录 Token");
+  const max = numberValue(config.maxDocs);
+  return {
+    token,
+    international: config.international === true || config.international === "true",
+    maxDocs: max !== undefined && max >= 1 ? Math.min(MAX_DOCS, Math.floor(max)) : DEFAULT_MAX_DOCS,
+  };
+}
+
+function sanitizedMessage(message: string, token: string): string {
+  let clean = message;
+  const encoded = new URLSearchParams({ token }).toString().slice("token=".length);
+  for (const secret of [token, encodeURIComponent(token), encoded]) {
+    if (secret) clean = clean.split(secret).join("***");
+  }
+  return clean;
+}
+
+function errorMessage(error: unknown, token: string): string {
+  if (error instanceof Error) return sanitizedMessage(error.message, token);
+  return sanitizedMessage(String(error), token);
+}
+
+function apiDetail(payload: JsonObject | null, response?: Response): string {
+  const detail =
+    textValue(payload?.error_msg) ||
+    textValue(payload?.msg) ||
+    textValue(payload?.message) ||
+    response?.headers.get("x-is-error-msg") ||
+    "";
+  return detail.slice(0, 200);
+}
+
+function looksLikeTokenError(detail: string): boolean {
+  return /(?:token.{0,24}(?:not acceptable|invalid|expired)|invalid.{0,24}token)/i.test(detail);
+}
+
+async function requestPayload(
+  config: CamScannerConfig,
+  pathname: string,
+  params: Record<string, QueryValue>,
+  signal: AbortSignal,
+): Promise<JsonObject> {
+  const base = config.international ? INTERNATIONAL_API : DOMESTIC_API;
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null) query.set(key, String(value));
+  }
+  let response: Response;
+  try {
+    response = await fetch(`${base}${pathname}?${query.toString()}`, {
+      headers: {
+        Accept: "application/json, text/plain, */*",
+        "User-Agent":
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+      },
+      signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+    });
+  } catch (error) {
+    if (signal.aborted) throw new Error("同步已取消");
+    if (error instanceof Error && error.name === "TimeoutError") {
+      throw new Error("扫描全能王接口请求超时，请检查网络后重试");
+    }
+    throw new Error(`无法连接扫描全能王：${errorMessage(error, config.token)}`);
+  }
+
+  let body = "";
+  try {
+    body = await response.text();
+  } catch (error) {
+    if (signal.aborted) throw new Error("同步已取消");
+    throw new Error(`读取扫描全能王接口响应失败：${errorMessage(error, config.token)}`);
+  }
+  let parsed: unknown = null;
+  if (body.trim()) {
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      /* A non-JSON page is reported below without echoing credentials. */
+    }
+  }
+  const payload = isRecord(parsed) ? parsed : null;
+  const headerCode = numberValue(response.headers.get("x-is-error-code"));
+  const payloadCode = numberValue(payload?.error_code ?? payload?.ret);
+  const code = payloadCode ?? headerCode;
+  const detail = apiDetail(payload, response);
+
+  if (!response.ok) {
+    if (response.status === 406 || code === 105 || looksLikeTokenError(detail)) {
+      throw new Error(TOKEN_ERROR);
+    }
+    const suffix = `${code !== undefined ? `，代码 ${code}` : ""}${detail ? `：${detail}` : ""}`;
+    throw new Error(
+      sanitizedMessage(`扫描全能王接口请求失败（HTTP ${response.status}${suffix}）`, config.token),
+    );
+  }
+  if (!payload) throw new Error("扫描全能王接口返回了无法解析的内容，请稍后重试");
+  if (payloadCode !== undefined && payloadCode !== 0) {
+    if (payloadCode === 105 || looksLikeTokenError(detail)) throw new Error(TOKEN_ERROR);
+    throw new Error(
+      sanitizedMessage(
+        `扫描全能王接口返回错误（代码 ${payloadCode}）${detail ? `：${detail}` : ""}`,
+        config.token,
+      ),
+    );
+  }
+  return payload;
+}
+
+function documentId(doc: JsonObject): string {
+  const value = [doc.file_name, doc.doc_id, doc.id].find(
+    (candidate) => typeof candidate === "string" && candidate.trim(),
+  );
+  if (typeof value !== "string") return "";
+  return value.trim().replace(/\.jdoc$/i, "");
+}
+
+async function fetchDocumentList(
+  config: CamScannerConfig,
+  signal: AbortSignal,
+): Promise<DocumentListResult> {
+  const payload = await requestPayload(
+    config,
+    "/query_doc_list",
+    {
+      token: config.token,
+      order_type: 0,
+      filter_esign: 2,
+      isDomestic: !config.international,
+    },
+    signal,
+  );
+  const data = isRecord(payload.data) ? payload.data : null;
+  if (!data || !Array.isArray(data.doc_list)) {
+    throw new Error("扫描全能王文档列表格式无效，已停止同步以保留历史数据");
+  }
+
+  const documents: ListedDocument[] = [];
+  const seen = new Set<string>();
+  let invalidCount = 0;
+  for (const entry of data.doc_list) {
+    if (!isRecord(entry)) {
+      invalidCount += 1;
+      continue;
+    }
+    const id = documentId(entry);
+    if (!id) {
+      invalidCount += 1;
+      continue;
+    }
+    if (seen.has(id)) continue;
+    seen.add(id);
+    documents.push({ id, doc: entry });
+  }
+  return { documents, invalidCount };
+}
+
+async function documentCount(config: CamScannerConfig, signal: AbortSignal): Promise<number | null> {
+  try {
+    const payload = await requestPayload(
+      config,
+      "/query_doc_count",
+      { token: config.token, filter_esign: 2 },
+      signal,
+    );
+    const count = numberValue(isRecord(payload.data) ? payload.data.count : undefined);
+    return count !== undefined && count >= 0 ? Math.floor(count) : null;
+  } catch {
+    // The list endpoint is authoritative for this connector. A missing count is
+    // only a completeness hint, so do not fail the whole sync because of it.
+    if (signal.aborted) throw new Error("同步已取消");
+    return null;
+  }
+}
+
+function collectDirectoryNames(
+  entries: unknown,
+  parentPath: string[],
+  names: Map<string, string>,
+): void {
+  if (!Array.isArray(entries)) return;
+  for (const entry of entries) {
+    if (!isRecord(entry)) continue;
+    const id = textValue(entry.dir_id) || textValue(entry.id);
+    const title = (textValue(entry.title) || textValue(entry.name)).replace(/\//g, " ");
+    const path = [...parentPath, title].filter(Boolean).join("/");
+    if (id && path) names.set(id, path);
+    collectDirectoryNames(entry.dirs ?? entry.children, path ? [...parentPath, title] : parentPath, names);
+  }
+}
+
+async function fetchFolderNames(
+  config: CamScannerConfig,
+  signal: AbortSignal,
+): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  try {
+    const payload = await requestPayload(
+      config,
+      "/query_dir/v2",
+      {
+        token: config.token,
+        order_type: 0,
+        show_advanced_dir: 1,
+        isDomestic: !config.international,
+      },
+      signal,
+    );
+    const data = isRecord(payload.data) ? payload.data : null;
+    collectDirectoryNames(payload.dirs ?? data?.dirs, [], names);
+  } catch {
+    if (signal.aborted) throw new Error("同步已取消");
+    // Folder names are decorative. The documents still sync if the private
+    // directory endpoint changes.
+  }
+  return names;
+}
+
+export function camscannerTime(value: unknown): string | null {
+  if (value === null || value === undefined || value === "") return null;
+  let date: Date;
+  if (typeof value === "number" || (typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value.trim()))) {
+    const timestamp = Number(value);
+    if (!Number.isFinite(timestamp) || timestamp <= 0) return null;
+    date = new Date(timestamp < 100_000_000_000 ? timestamp * 1000 : timestamp);
+  } else {
+    date = new Date(String(value));
+  }
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+const DOCUMENT_TYPES = new Set([
+  "ocr",
+  "pdf",
+  "excel",
+  "word",
+  "ppt",
+  "limg",
+  "markdown",
+  "html",
+  "jsonword",
+  "jsonexcel",
+  "ocr_txt",
+]);
+const DOCUMENT_PATHS: Record<string, string> = {
+  ocr: "/file/detail",
+  pdf: "/file/pdfDetail",
+  excel: "/file/officeDetail",
+  word: "/file/officeDetail",
+  ppt: "/file/officeDetail",
+  limg: "/file/detail",
+  markdown: "/file/markdownDetail",
+  html: "/file/htmlDetail",
+  jsonword: "/file/jsonOfficeDetail",
+  jsonexcel: "/file/jsonOfficeDetail",
+  ocr_txt: "/file/detail",
+};
+
+function detectDocumentType(doc: JsonObject, id: string): string {
+  const declared = textValue(doc.doc_type).toLowerCase();
+  if (DOCUMENT_TYPES.has(declared)) return declared;
+  const lower = (typeof doc.file_name === "string" ? doc.file_name : id).toLowerCase();
+  if (lower.endsWith(".html") || lower.endsWith(".htm")) return "html";
+  const name = lower.endsWith(".jdoc") ? lower.slice(0, -5) : lower;
+  if (name.endsWith("_wordj")) return "jsonword";
+  if (name.endsWith("_excej")) return "jsonexcel";
+  if (name.endsWith("_word0") || name.endsWith("_word1")) return "word";
+  if (name.endsWith("_pptx0") || name.endsWith("_pptx1")) return "ppt";
+  if (name.endsWith("_exce0") || name.endsWith("_exce1")) return "excel";
+  if (name.endsWith("_pdfx0")) return "pdf";
+  if (name.endsWith("_limg0")) return "limg";
+  if (name.endsWith("_markd")) return "markdown";
+  if (name.endsWith("_html0")) return "html";
+  return "ocr";
+}
+
+function collectTextFragments(value: unknown, fragments: string[], depth = 0): void {
+  if (depth > 16) return;
+  if (typeof value === "string") {
+    if (value.trim()) fragments.push(value.trim());
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectTextFragments(item, fragments, depth + 1);
+    return;
+  }
+  if (!isRecord(value)) return;
+  const direct = textValue(value.text) || textValue(value.content);
+  if (direct) {
+    fragments.push(direct);
+    return;
+  }
+  for (const child of [value.children, value.cells, value.lines, value.words, value.contents]) {
+    if (Array.isArray(child)) collectTextFragments(child, fragments, depth + 1);
+  }
+}
+
+/** Extract searchable text from one stored OCR JSON payload. */
+export function extractCamScannerPageText(payload: unknown): string {
+  if (!isRecord(payload)) return "";
+  const markdown = textValue(payload.markdown);
+  if (markdown) return markdown;
+  const fragments: string[] = [];
+  collectTextFragments(payload.contents, fragments);
+  if (!fragments.length) {
+    collectTextFragments(payload.tables, fragments);
+    if (typeof payload.text === "string") collectTextFragments(payload.text, fragments);
+  }
+  return fragments.join("\n").trim();
+}
+
+async function loadDocumentContent(
+  config: CamScannerConfig,
+  id: string,
+  title: string,
+  folderName: string | undefined,
+  signal: AbortSignal,
+): Promise<LoadedContent> {
+  const payload = await requestPayload(
+    config,
+    "/query_capy_ocr_list",
+    { token: config.token, doc_id: id, type: 1 },
+    signal,
+  );
+  const data = isRecord(payload.data) ? payload.data : null;
+  if (!data || !Array.isArray(data.ocr_list)) {
+    throw new Error("扫描全能王 OCR 结果格式无效");
+  }
+
+  const blocks: string[] = [];
+  let pageCount = 0;
+  let invalidPages = 0;
+  for (const [index, entry] of data.ocr_list.entries()) {
+    if (!isRecord(entry) || typeof entry.ocr !== "string") {
+      invalidPages += 1;
+      continue;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(entry.ocr);
+    } catch {
+      invalidPages += 1;
+      continue;
+    }
+    const text = extractCamScannerPageText(parsed);
+    if (!text) continue;
+    pageCount += 1;
+    blocks.push(`## 第 ${index + 1} 页\n\n${text}`);
+  }
+  const content = blocks.join("\n\n").slice(0, 2_000_000);
+  return {
+    title,
+    description: folderName ? `${folderName} · 扫描全能王文档` : "扫描全能王文档",
+    content,
+    contentFormat: "markdown",
+    metadata: {
+      ocrPageCount: pageCount,
+      ocrPageTotal: data.ocr_list.length,
+      ...(invalidPages ? { ocrInvalidPageCount: invalidPages } : {}),
+    },
+  };
+}
+
+function buildItem(
+  config: CamScannerConfig,
+  listed: ListedDocument,
+  folderNames: Map<string, string>,
+  signal: AbortSignal,
+): ScanItem {
+  const { doc, id } = listed;
+  const type = detectDocumentType(doc, id);
+  const title = textValue(doc.title).slice(0, 1000) || id;
+  const folderId = textValue(doc.dir_id) || textValue(doc.folder_id);
+  const folderName = folderId ? folderNames.get(folderId) : undefined;
+  const createdAt = camscannerTime(doc.create_time ?? doc.upload_time);
+  const updatedAt = camscannerTime(
+    doc.modify_time ?? doc.first_page_modify_time ?? doc.upload_time ?? doc.create_time,
+  );
+  const size = numberValue(doc.size ?? doc.file_size ?? doc.doc_size);
+  const tagIds = Array.isArray(doc.tag_ids)
+    ? doc.tag_ids.filter((tag): tag is string | number => typeof tag === "string" || typeof tag === "number").map(String).slice(0, 100)
+    : undefined;
+  return {
+    externalId: id,
+    kind: "article",
+    title,
+    description: folderName ? `${folderName} · 扫描全能王文档` : "扫描全能王文档",
+    url: `${WEB_ORIGIN}${DOCUMENT_PATHS[type] ?? "/file/detail"}?id=${encodeURIComponent(id)}`,
+    mimeType: "text/markdown",
+    size: size !== undefined && size >= 0 ? size : null,
+    sourceCreatedAt: createdAt,
+    sourceUpdatedAt: updatedAt,
+    publishedAt: createdAt,
+    metadata: {
+      docId: id,
+      docType: type,
+      ...(folderId ? { folderId } : {}),
+      ...(folderName ? { folder: folderName } : {}),
+      ...(tagIds?.length ? { tagIds } : {}),
+    },
+    load: () => loadDocumentContent(config, id, title, folderName, signal),
+  };
+}
+
+const connector: Connector = {
+  type: "camscanner",
+  label: "扫描全能王",
+  description: "使用网页版 Token 同步扫描全能王云端文档与 OCR 文本（非官方接口）",
+  async test(config) {
+    try {
+      const parsed = parseCamScannerConfig(config);
+      const { documents } = await fetchDocumentList(parsed, new AbortController().signal);
+      return {
+        ok: true,
+        message: documents.length
+          ? `连接成功，找到 ${documents.length} 篇扫描全能王文档`
+          : "连接成功，当前账号暂无扫描文档",
+        meta: {
+          documentCount: documents.length,
+          region: parsed.international ? "international" : "domestic",
+        },
+      };
+    } catch (error) {
+      return { ok: false, message: errorMessage(error, textValue(config.token)) };
+    }
+  },
+  async *scan(config, ctx: SyncContext) {
+    const parsed = parseCamScannerConfig(config);
+    const { documents, invalidCount } = await fetchDocumentList(parsed, ctx.signal);
+    if (ctx.signal.aborted) throw new Error("同步已取消");
+    const folderNames = await fetchFolderNames(parsed, ctx.signal);
+    if (ctx.signal.aborted) throw new Error("同步已取消");
+
+    const capped = documents.length > parsed.maxDocs;
+    let totalCount: number | null = null;
+    if (!capped) totalCount = await documentCount(parsed, ctx.signal);
+    if (ctx.signal.aborted) throw new Error("同步已取消");
+    const countMismatch = totalCount !== null && totalCount > documents.length;
+
+    const notes: string[] = [];
+    if (capped) notes.push(`已达到同步上限 ${parsed.maxDocs} 篇，未清理历史文档`);
+    if (countMismatch) {
+      notes.push(`文档列表返回 ${documents.length} 篇，接口计数为 ${totalCount} 篇，可能未取得全部文档，未清理历史文档`);
+    }
+    if (invalidCount) notes.push(`${invalidCount} 条记录缺少文档标识，已跳过，未清理历史文档`);
+
+    let scanned = 0;
+    for (const listed of documents.slice(0, parsed.maxDocs)) {
+      if (ctx.signal.aborted) throw new Error("同步已取消");
+      scanned += 1;
+      const item = buildItem(parsed, listed, folderNames, ctx.signal);
+      ctx.onProgress({ processed: scanned, total: Math.min(documents.length, parsed.maxDocs), current: item.title });
+      yield item;
+    }
+    ctx.log(`扫描全能王：已读取 ${scanned} 篇文档`);
+    return {
+      complete: !capped && !countMismatch && invalidCount === 0,
+      scanned,
+      note: notes.length ? notes.join("；") : undefined,
+    };
+  },
+};
+
+export default connector;

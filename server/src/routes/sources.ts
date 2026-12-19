@@ -16,7 +16,7 @@ import { listConnectors } from "../connectors/index.js";
 
 const sourceSchema = z.object({
   name: z.string().trim().min(1, "请输入名称").max(100),
-  type: z.enum(["local", "smb", "cubox", "yuque"]),
+  type: z.enum(["local", "smb", "cubox", "yuque", "camscanner"]),
   config: z.record(z.string(), z.unknown()).default({}),
   enabled: z.boolean().optional(),
   syncIntervalMinutes: z.number().int().min(0).max(60 * 24 * 30).optional(),
@@ -100,7 +100,7 @@ export default async function sourceRoutes(app: FastifyInstance): Promise<void> 
     try {
       const body = parseBody(
         z.object({
-          type: z.enum(["local", "smb", "cubox", "yuque"]),
+          type: z.enum(["local", "smb", "cubox", "yuque", "camscanner"]),
           config: z.record(z.string(), z.unknown()).default({}),
           sourceId: z.string().optional(),
         }),

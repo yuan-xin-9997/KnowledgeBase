@@ -2,7 +2,7 @@ import type { Connector } from "./types.js";
 
 /**
  * Placeholder connector registry. The concrete adapters are implemented in
- * local.ts / smb.ts / cubox.ts / yuque.ts by the connector module.
+ * local.ts / smb.ts / cubox.ts / yuque.ts / camscanner.ts by the connector module.
  */
 const registry = new Map<string, Connector>();
 
@@ -24,6 +24,7 @@ export async function loadConnectors(): Promise<void> {
     import("./smb.js"),
     import("./cubox.js"),
     import("./yuque.js"),
+    import("./camscanner.js"),
   ]);
   for (const module of modules) {
     if (module.default) registerConnector(module.default);

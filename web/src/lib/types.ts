@@ -6,7 +6,7 @@ export interface User {
   role: "admin" | "user";
 }
 
-export type SourceType = "local" | "smb" | "cubox" | "yuque";
+export type SourceType = "local" | "smb" | "cubox" | "yuque" | "camscanner";
 
 export interface Source {
   id: string;

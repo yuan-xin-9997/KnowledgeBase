@@ -46,7 +46,7 @@ const documentQuery = z.object({
 
 const createSourceSchema = z.object({
   name: z.string().trim().min(1).max(100),
-  type: z.enum(["local", "smb", "cubox", "yuque"]),
+  type: z.enum(["local", "smb", "cubox", "yuque", "camscanner"]),
   config: z.record(z.string(), z.unknown()).default({}),
   enabled: z.boolean().optional(),
   syncIntervalMinutes: z.number().int().min(0).max(43200).optional(),
@@ -191,8 +191,8 @@ const TOOLS: Record<string, ToolDefinition> = {
         required: ["name", "type", "config", "confirm"],
         properties: {
           name: { type: "string", description: "来源名称" },
-          type: { type: "string", enum: ["local", "smb", "cubox", "yuque"] },
-          config: { type: "object", description: "连接配置，例如本地目录 path、SMB 主机与共享名、Cubox API 链接、语雀 Token" },
+          type: { type: "string", enum: ["local", "smb", "cubox", "yuque", "camscanner"] },
+          config: { type: "object", description: "连接配置，例如本地目录 path、SMB 主机与共享名、Cubox API 链接、语雀 Token、扫描全能王 Token" },
           enabled: { type: "boolean", description: "是否启用，默认启用" },
           syncIntervalMinutes: { type: "integer", minimum: 0, description: "定时同步间隔（分钟），0 表示不定时" },
           confirm: { type: "boolean", description: "必须为 true，表示用户已明确确认创建" },
@@ -203,7 +203,7 @@ const TOOLS: Record<string, ToolDefinition> = {
       return {
         source: createExternalSource(userId, {
           name: String(args.name),
-          type: args.type as "local" | "smb" | "cubox" | "yuque",
+          type: args.type as "local" | "smb" | "cubox" | "yuque" | "camscanner",
           config: (args.config as Record<string, unknown>) ?? {},
           enabled: args.enabled as boolean | undefined,
           syncIntervalMinutes: args.syncIntervalMinutes as number | undefined,

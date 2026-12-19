@@ -105,4 +105,9 @@ export interface SourceConfigMap {
     includePublic?: boolean;
     maxDocs?: number;
   };
+  camscanner: {
+    token: string;
+    international?: boolean;
+    maxDocs?: number;
+  };
 }

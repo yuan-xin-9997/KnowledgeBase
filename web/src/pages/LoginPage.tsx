@@ -73,13 +73,13 @@ export default function LoginPage() {
               汇成一座可对话的岛屿。
             </h1>
             <p className="mt-5 text-[14.5px] leading-7 text-[#95a6c3]">
-              聚合 NAS 文件、Cubox 收藏、语雀文档与更多来源，用统一检索与 AI
+              聚合 NAS 文件、Cubox 收藏、语雀文档、扫描全能王与更多来源，用统一检索与 AI
               会话，把个人知识重新组织起来。
             </p>
 
             <div className="mt-10 grid gap-4">
               {[
-                { icon: Database, title: "多源聚合", desc: "SMB / 本地目录 / Cubox / 语雀" },
+                { icon: Database, title: "多源聚合", desc: "SMB / 本地目录 / Cubox / 语雀 / 扫描全能王" },
                 { icon: BookOpen, title: "全文检索", desc: "标题、正文、附件与时间筛选" },
                 { icon: Bot, title: "有据可依的 AI", desc: "引用原文，按来源或单篇提问" },
               ].map((item) => {

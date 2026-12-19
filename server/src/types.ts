@@ -16,7 +16,7 @@ export interface ApiCredential {
   expiresAt: string | null;
 }
 
-export type SourceType = "local" | "smb" | "cubox" | "yuque";
+export type SourceType = "local" | "smb" | "cubox" | "yuque" | "camscanner";
 
 export interface SourceRow {
   id: string;

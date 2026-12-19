@@ -6,7 +6,7 @@ import { audit, getIdempotentResponse, requestHash, saveIdempotentResponse } fro
 import { createExternalSource, getDocument, getExternalJob, listDocuments, listSources, startExternalSync, updateExternalSource } from "../services/external-access.js";
 
 const sourceInput = z.object({
-  name: z.string().trim().min(1).max(100), type: z.enum(["local", "smb", "cubox", "yuque"]),
+  name: z.string().trim().min(1).max(100), type: z.enum(["local", "smb", "cubox", "yuque", "camscanner"]),
   config: z.record(z.string(), z.unknown()).default({}), enabled: z.boolean().optional(),
   syncIntervalMinutes: z.number().int().min(0).max(43200).optional(),
 });

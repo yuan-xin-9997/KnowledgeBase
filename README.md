@@ -1,6 +1,6 @@
 # 知屿 · KnowledgeBase
 
-自托管的个人知识中枢：把 NAS 专业资料、Cubox 收藏、语雀文档与本地文件聚合到一处，提供统一检索、来源筛选和「有据可依」的 AI 会话。
+自托管的个人知识中枢：把 NAS 专业资料、Cubox 收藏、语雀与扫描全能王文档聚合到一处，提供统一检索、来源筛选和「有据可依」的 AI 会话。
 
 - 服务监听：`0.0.0.0:36080`
 - 多用户注册 / 登录（管理员通过本机命令初始化）
@@ -23,6 +23,7 @@
 | SMB | 主机、共享名、账号密码 | 直接读取 Samba / NAS 共享，无需预先挂载 |
 | Cubox | API 扩展链接（`https://cubox.pro/c/api/save/…`） | 同步收藏、正文 Markdown、高亮标注与 AI 解读 |
 | 语雀 | 个人 Token | 同步知识库目录下的文档正文 |
+| 扫描全能王 | 网页版登录 Token（国内 / 国际版） | 同步云端扫描文档的标题、目录与 OCR 文本（依赖网页版私有接口，非官方 API） |
 
 - 手动同步、定时同步（按来源设置间隔）、全量重同步
 - 增量更新：按来源更新时间 + 文件大小跳过未变化内容
@@ -74,7 +75,7 @@
 
 ```
 server/                 Fastify API、SQLite、连接器、同步、检索、AI
-  src/connectors/       local / smb / cubox / yuque + 文本抽取
+  src/connectors/       local / smb / cubox / yuque / camscanner + 文本抽取
   src/services/         sources / sync / search / ai / rag
   src/routes/           auth / sources / documents / search / stats / providers / chat
 web/                    React 单页应用
@@ -157,6 +158,16 @@ Cubox 读取使用官方 CLI 同源的 `/c/api/cli/*` 接口，链接中的 toke
 ### 语雀
 
 在语雀「个人设置 → Token」创建 Token，填入即可。可选 `login`（默认自动获取）和 `repoIds`（`user/repo` 或 `group/repo` 白名单）。
+
+### 扫描全能王
+
+扫描全能王没有公开的个人数据 API，本连接器使用网页版的私有同步接口读取云端文档与已有 OCR 文本，不会重新发起 OCR 消耗额度。接口可能随官方网页更新而失效。
+
+1. 在浏览器登录 [扫描全能王网页版](https://www.camscanner.com)，打开开发者工具的 Application → Local Storage，找到 `camscanner-user` 的 `token` 字段（也可在控制台执行 `JSON.parse(localStorage.getItem("camscanner-user")).token`）
+2. 在「信息来源」中选择「扫描全能王」，填写 Token。默认连接国内版；国际版账号请勾选对应选项
+3. 可按需调整 `maxDocs`（单次文档上限，默认 5000）。同步会读取文档列表、目录和 OCR 正文，没有可读文本的文档仍会保留标题
+
+Token 等同账号访问凭证，只加密保存在你的服务器，不会在接口中回显。接口返回列表异常、数量不一致或达到上限时不会清理旧文档；登录失效时请重新登录网页版获取 Token。该连接器尚未用真实账号完成端到端验收。
 
 ## AI 配置
 
