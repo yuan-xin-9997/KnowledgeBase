@@ -1,4 +1,6 @@
+import { config as appConfig } from "../config.js";
 import type { Connector, LoadedContent, ScanItem, SyncContext } from "./types.js";
+import { createAttachmentCache } from "./smb-cache.js";
 
 const DOMESTIC_API = "https://cs8.intsig.net/sync";
 const INTERNATIONAL_API = "https://d82.intsig.net/sync";
@@ -7,6 +9,8 @@ const DEFAULT_MAX_DOCS = 5000;
 const MAX_DOCS = 50_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const TOKEN_ERROR = "扫描全能王登录 Token 无效或已过期，请重新登录网页版后更新 Token";
+const PDF_CACHE_MAX_BYTES = 1024 * 1024 * 1024;
+const MAX_PDF_BYTES = 100 * 1024 * 1024;
 
 type JsonObject = Record<string, unknown>;
 type QueryValue = string | number | boolean | null | undefined;
@@ -450,6 +454,48 @@ async function loadDocumentContent(
   };
 }
 
+async function downloadOriginalPdf(
+  config: CamScannerConfig,
+  docId: string,
+  signal: AbortSignal,
+): Promise<Buffer | null> {
+  const base = config.international ? INTERNATIONAL_API : DOMESTIC_API;
+  const url = `${base}/bigfile/download_file?token=${encodeURIComponent(config.token)}&doc_id=${encodeURIComponent(docId)}`;
+  let response: Response;
+  try {
+    response = await fetch(url, { signal });
+  } catch {
+    if (signal.aborted) throw new Error("同步已取消");
+    return null;
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
+  const declaredSize = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declaredSize) && declaredSize > MAX_PDF_BYTES) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
+  let buffer: Buffer;
+  try {
+    buffer = Buffer.from(await response.arrayBuffer());
+  } catch {
+    if (signal.aborted) throw new Error("同步已取消");
+    return null;
+  }
+  const contentType = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (
+    !buffer.length ||
+    buffer.length > MAX_PDF_BYTES ||
+    !buffer.subarray(0, 5).equals(Buffer.from("%PDF-")) ||
+    (contentType !== "application/pdf" && contentType !== "application/octet-stream")
+  ) {
+    return null;
+  }
+  return buffer;
+}
+
 function tagIdsFrom(value: unknown): string[] | undefined {
   const raw = Array.isArray(value)
     ? value
@@ -555,14 +601,39 @@ const connector: Connector = {
     }
     if (invalidCount) notes.push(`${invalidCount} 条记录缺少文档标识，已跳过，未清理历史文档`);
 
+    const pdfCache = await createAttachmentCache(
+      appConfig.dataDir,
+      ctx.userId,
+      ctx.sourceId,
+      PDF_CACHE_MAX_BYTES,
+    );
+    let pdfDownloadFailed = 0;
+    let pdfCacheLimited = 0;
     let scanned = 0;
     for (const listed of documents.slice(0, parsed.maxDocs)) {
       if (ctx.signal.aborted) throw new Error("同步已取消");
       scanned += 1;
       const item = buildItem(parsed, listed, directories, ctx.signal);
+      if (item.metadata?.docType === "pdf") {
+        const buffer = await downloadOriginalPdf(parsed, item.externalId, ctx.signal);
+        if (!buffer) {
+          pdfDownloadFailed += 1;
+          item.metadata = { ...item.metadata, originalUnavailable: "原始 PDF 暂未取得，可稍后重新同步" };
+        } else if (await pdfCache.store(item.externalId, "pdf", buffer)) {
+          item.filePath = pdfCache.pathFor(item.externalId, "pdf");
+          item.size = buffer.length;
+          item.metadata = { ...item.metadata, pdfCached: true };
+        } else {
+          pdfCacheLimited += 1;
+          item.metadata = { ...item.metadata, originalUnavailable: "原件缓存已达容量上限，可稍后重新同步" };
+        }
+      }
       ctx.onProgress({ processed: scanned, total: Math.min(documents.length, parsed.maxDocs), current: item.title });
       yield item;
     }
+    if (pdfDownloadFailed) notes.push(`${pdfDownloadFailed} 个 PDF 原件未下载成功，已保留文件信息，可稍后重新同步`);
+    if (pdfCacheLimited) notes.push(`${pdfCacheLimited} 个 PDF 原件因缓存容量上限未保存`);
+    if (pdfDownloadFailed || pdfCacheLimited) ctx.log("扫描全能王：部分 PDF 原件未缓存，已保留文件信息和原文链接");
     ctx.log(`扫描全能王：已读取 ${scanned} 篇文档`);
     return {
       complete: !capped && !countMismatch && invalidCount === 0,

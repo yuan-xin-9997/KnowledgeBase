@@ -1,14 +1,17 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, expect, it, vi } from "vitest";
+import { rm } from "node:fs/promises";
 import camscanner, {
   camscannerTime,
   extractCamScannerPageText,
   parseCamScannerConfig,
 } from "../camscanner.js";
+import { config as appConfig } from "../../config.js";
+import { attachmentCacheDirectory } from "../smb-cache.js";
 import type { Connector, LoadedContent, ScanItem, SyncContext } from "../types.js";
 
 const ctx: SyncContext = {
-  sourceId: "s",
-  userId: "u",
+  sourceId: "test-camscanner-source",
+  userId: "test-camscanner-user",
   since: null,
   signal: new AbortController().signal,
   onProgress() {},
@@ -16,6 +19,9 @@ const ctx: SyncContext = {
 };
 
 afterEach(() => vi.unstubAllGlobals());
+afterAll(async () => {
+  await rm(attachmentCacheDirectory(appConfig.dataDir, ctx.userId, ctx.sourceId), { recursive: true, force: true });
+});
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(data), {
@@ -100,6 +106,12 @@ it("syncs CamScanner documents, folders and OCR text without exposing the token"
           data: { ocr_list: ocrPayloads[request.searchParams.get("doc_id") ?? ""] },
         });
       }
+      if (request.pathname.endsWith("/bigfile/download_file")) {
+        expect(request.searchParams.get("doc_id")).toBe("annual_pdfx0");
+        return new Response(Buffer.from("%PDF-1.7\noriginal-report-bytes"), {
+          headers: { "Content-Type": "application/pdf" },
+        });
+      }
       throw new Error(`unexpected request: ${request.pathname}`);
     }),
   );
@@ -133,8 +145,10 @@ it("syncs CamScanner documents, folders and OCR text without exposing the token"
   expect(result.items[1].item).toMatchObject({
     kind: "file",
     mimeType: "application/pdf",
-    metadata: { docId: "annual_pdfx0", docType: "pdf", relativePath: "年度报告" },
+    metadata: { docId: "annual_pdfx0", docType: "pdf", relativePath: "年度报告", pdfCached: true },
   });
+  expect(result.items[1].item.filePath).toMatch(/\.pdf$/);
+  expect(result.items[1].item.size).toBe(Buffer.byteLength("%PDF-1.7\noriginal-report-bytes"));
   expect(result.items[1].item.metadata?.folder).toBeUndefined();
   expect(result.items[2].item).toMatchObject({
     kind: "file",
@@ -151,6 +165,39 @@ it("syncs CamScanner documents, folders and OCR text without exposing the token"
   const ocrRequest = requests.find((request) => request.pathname.endsWith("/query_capy_ocr_list"));
   expect(ocrRequest?.searchParams.get("doc_id")).toBe("invoices");
   expect(ocrRequest?.searchParams.get("type")).toBe("1");
+  const pdfRequest = requests.find((request) => request.pathname.endsWith("/bigfile/download_file"));
+  expect(pdfRequest?.origin).toBe("https://cs8.intsig.net");
+  expect(pdfRequest?.searchParams.get("token")).toBe(token);
+  expect(JSON.stringify(result)).not.toContain(token);
+});
+
+it("keeps PDF metadata when the original download fails, without leaking the token", async () => {
+  const token = "pdf-failure-secret";
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      const request = new URL(url);
+      if (request.pathname.endsWith("/query_doc_list")) {
+        return json({ error_code: 0, data: { doc_list: [{ file_name: "broken_pdfx0", title: "无法下载原件的 PDF" }] } });
+      }
+      if (request.pathname.endsWith("/query_doc_count")) return json({ ret: 0, data: { count: 1 } });
+      if (request.pathname.endsWith("/query_dir/v2")) return json({ error_code: 0, dirs: [] });
+      if (request.pathname.endsWith("/bigfile/download_file")) return json({ error: `failed ${token}` }, 500);
+      if (request.pathname.endsWith("/query_capy_ocr_list")) return json({ error_code: 0, data: { ocr_list: [] } });
+      throw new Error(`unexpected request: ${request.pathname}`);
+    }),
+  );
+
+  const result = await collect(camscanner, { token });
+  expect(result.summary).toMatchObject({ complete: true, scanned: 1 });
+  expect(result.summary.note).toContain("1 个 PDF 原件未下载成功");
+  expect(result.items[0].item).toMatchObject({
+    kind: "file",
+    mimeType: "application/pdf",
+    metadata: { docType: "pdf", originalUnavailable: "原始 PDF 暂未取得，可稍后重新同步" },
+  });
+  expect(result.items[0].item.filePath).toBeUndefined();
+  expect(result.items[0].item.metadata?.pdfCached).toBeUndefined();
   expect(JSON.stringify(result)).not.toContain(token);
 });
 
