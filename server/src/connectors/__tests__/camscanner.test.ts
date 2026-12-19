@@ -66,7 +66,6 @@ it("syncs CamScanner documents, folders and OCR text without exposing the token"
                 title: "十月发票",
                 create_time: 1_700_000_000,
                 modify_time: 1_700_000_100,
-                dir_id: "7",
                 tag_ids: ["finance", 3],
               },
               {
@@ -75,13 +74,25 @@ it("syncs CamScanner documents, folders and OCR text without exposing the token"
                 create_time: 1_700_000_000_000,
                 modify_time: 1_700_000_200,
               },
+              {
+                file_name: "receipt_ocr",
+                title: "报销单据",
+                create_time: 1_700_000_300,
+              },
             ],
           },
         });
       }
-      if (request.pathname.endsWith("/query_doc_count")) return json({ ret: 0, data: { count: 2 } });
+      if (request.pathname.endsWith("/query_doc_count")) return json({ ret: 0, data: { count: 3 } });
       if (request.pathname.endsWith("/query_dir/v2")) {
-        return json({ error_code: 0, dirs: [{ dir_id: "7", title: "发票" }] });
+        return json({
+          error_code: 0,
+          dirs: [
+            { dir_id: "7", title: "发票", docs: [{ doc_id: "invoices" }] },
+            { dir_id: "8", title: "空目录", docs: [] },
+            { dir_id: "9", title: "归档", children: [{ dir_id: "10", title: "报销", docs: [{ doc_id: "receipt_ocr" }] }] },
+          ],
+        });
       }
       if (request.pathname.endsWith("/query_capy_ocr_list")) {
         return json({
@@ -94,15 +105,23 @@ it("syncs CamScanner documents, folders and OCR text without exposing the token"
   );
 
   const result = await collect(camscanner, { token });
-  expect(result.summary).toMatchObject({ complete: true, scanned: 2 });
-  expect(result.items).toHaveLength(2);
+  expect(result.summary).toMatchObject({ complete: true, scanned: 3 });
+  expect(result.items).toHaveLength(3);
   expect(result.items[0].item).toMatchObject({
     externalId: "invoices",
-    kind: "article",
+    kind: "file",
     title: "十月发票",
+    mimeType: "image/jpeg",
     url: "https://www.camscanner.com/file/detail?id=invoices",
     sourceUpdatedAt: new Date(1_700_000_100 * 1000).toISOString(),
-    metadata: { docId: "invoices", docType: "ocr", folderId: "7", folder: "发票", tagIds: ["finance", "3"] },
+    metadata: {
+      docId: "invoices",
+      docType: "ocr",
+      folderId: "7",
+      folder: "发票",
+      relativePath: "发票/十月发票",
+      tagIds: ["finance", "3"],
+    },
   });
   expect(result.items[0].loaded.content).toContain("## 第 1 页");
   expect(result.items[0].loaded.content).toContain("第一页发票正文");
@@ -111,6 +130,17 @@ it("syncs CamScanner documents, folders and OCR text without exposing the token"
   expect(result.items[0].loaded.metadata).toMatchObject({ ocrPageCount: 2 });
 
   expect(result.items[1].item.url).toBe("https://www.camscanner.com/file/pdfDetail?id=annual_pdfx0");
+  expect(result.items[1].item).toMatchObject({
+    kind: "file",
+    mimeType: "application/pdf",
+    metadata: { docId: "annual_pdfx0", docType: "pdf", relativePath: "年度报告" },
+  });
+  expect(result.items[1].item.metadata?.folder).toBeUndefined();
+  expect(result.items[2].item).toMatchObject({
+    kind: "file",
+    mimeType: "image/jpeg",
+    metadata: { docType: "ocr", folderId: "10", folder: "归档/报销", relativePath: "归档/报销/报销单据" },
+  });
   expect(result.items[1].loaded.content).toBe("");
 
   const docListRequest = requests.find((request) => request.pathname.endsWith("/query_doc_list"));
@@ -122,6 +152,47 @@ it("syncs CamScanner documents, folders and OCR text without exposing the token"
   expect(ocrRequest?.searchParams.get("doc_id")).toBe("invoices");
   expect(ocrRequest?.searchParams.get("type")).toBe("1");
   expect(JSON.stringify(result)).not.toContain(token);
+});
+
+it("preserves the real directory structure when documents have no dir_id", async () => {
+  const scanIds = ["a".repeat(24), "b".repeat(24), "c".repeat(24), "d".repeat(24)];
+  const dirs = [
+    { dir_id: "dir-1", title: "工作 / 财务", docs: [{ doc_id: scanIds[0] }], lock: false },
+    { dir_id: "dir-empty", title: "尚无文档", docs: [] },
+    { dir_id: "dir-2", title: "生活", children: [{ dir_id: "dir-2-1", title: "票据", docs: [{ doc_id: scanIds[1] }, { doc_id: scanIds[1] }] }] },
+    { dir_id: "dir-3", title: "其他", docs: [{ doc_id: scanIds[2] }] },
+  ];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      const request = new URL(url);
+      if (request.pathname.endsWith("/query_doc_list")) {
+        // Real documents only carry file_name/title; dir membership lives on /query_dir/v2.
+        return json({
+          error_code: 0,
+          data: {
+            doc_list: scanIds.map((file_name, index) => ({ file_name, title: `扫描 ${index + 1}` })),
+          },
+        });
+      }
+      if (request.pathname.endsWith("/query_doc_count")) return json({ ret: 0, data: { count: 4 } });
+      if (request.pathname.endsWith("/query_dir/v2")) return json({ error_code: 0, dirs });
+      if (request.pathname.endsWith("/query_capy_ocr_list")) return json({ error_code: 0, data: {} });
+      throw new Error(`unexpected request: ${request.pathname}`);
+    }),
+  );
+
+  const result = await collect(camscanner, { token: "dummy" });
+  expect(result.summary).toMatchObject({ complete: true, scanned: 4 });
+  expect(result.items.map(({ item }) => item.metadata)).toEqual([
+    expect.objectContaining({ folderId: "dir-1", folder: "工作 财务", relativePath: "工作 财务/扫描 1" }),
+    expect.objectContaining({ folderId: "dir-2-1", folder: "生活/票据", relativePath: "生活/票据/扫描 2" }),
+    expect.objectContaining({ folderId: "dir-3", folder: "其他", relativePath: "其他/扫描 3" }),
+    expect.objectContaining({ relativePath: "扫描 4" }),
+  ]);
+  expect(result.items[3].item.metadata?.folder).toBeUndefined();
+  expect(dirs[1].docs).toEqual([]);
+  expect(result.items.every(({ item }) => item.kind === "file" && item.mimeType === "image/jpeg")).toBe(true);
 });
 
 it("keeps documents when the real API omits cached OCR and accepts string tag IDs", async () => {

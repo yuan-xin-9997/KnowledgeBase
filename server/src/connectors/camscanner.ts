@@ -27,6 +27,13 @@ interface DocumentListResult {
   invalidCount: number;
 }
 
+interface DirectoryIndex {
+  /** Directory id to full path, used by document objects that still expose dir_id. */
+  names: Map<string, string>;
+  /** Directory membership: CamScanner exposes it only on the directory entry. */
+  documents: Map<string, { folderId?: string; folder: string }>;
+}
+
 function isRecord(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -221,27 +228,41 @@ async function documentCount(config: CamScannerConfig, signal: AbortSignal): Pro
   }
 }
 
-function collectDirectoryNames(
+function pathSegment(value: string): string {
+  return value.replace(/\s*[\\/]+\s*/g, " ").trim();
+}
+
+function collectDirectories(
   entries: unknown,
   parentPath: string[],
-  names: Map<string, string>,
+  index: DirectoryIndex,
 ): void {
   if (!Array.isArray(entries)) return;
   for (const entry of entries) {
     if (!isRecord(entry)) continue;
     const id = textValue(entry.dir_id) || textValue(entry.id);
-    const title = (textValue(entry.title) || textValue(entry.name)).replace(/\//g, " ");
+    const title = pathSegment(textValue(entry.title) || textValue(entry.name));
     const path = [...parentPath, title].filter(Boolean).join("/");
-    if (id && path) names.set(id, path);
-    collectDirectoryNames(entry.dirs ?? entry.children, path ? [...parentPath, title] : parentPath, names);
+    if (id && path) index.names.set(id, path);
+    // The real /query_dir/v2 response has no dir_id on /query_doc_list items.
+    // Membership is only present as docs: [{ doc_id }] on each directory.
+    if (Array.isArray(entry.docs)) {
+      for (const member of entry.docs) {
+        if (!isRecord(member)) continue;
+        const docId = textValue(member.doc_id) || textValue(member.id);
+        if (!docId || !path || index.documents.has(docId)) continue;
+        index.documents.set(docId, { ...(id ? { folderId: id } : {}), folder: path });
+      }
+    }
+    collectDirectories(entry.dirs ?? entry.children, title ? [...parentPath, title] : parentPath, index);
   }
 }
 
-async function fetchFolderNames(
+async function fetchDirectories(
   config: CamScannerConfig,
   signal: AbortSignal,
-): Promise<Map<string, string>> {
-  const names = new Map<string, string>();
+): Promise<DirectoryIndex> {
+  const index: DirectoryIndex = { names: new Map(), documents: new Map() };
   try {
     const payload = await requestPayload(
       config,
@@ -255,13 +276,13 @@ async function fetchFolderNames(
       signal,
     );
     const data = isRecord(payload.data) ? payload.data : null;
-    collectDirectoryNames(payload.dirs ?? data?.dirs, [], names);
+    collectDirectories(payload.dirs ?? data?.dirs, [], index);
   } catch {
     if (signal.aborted) throw new Error("同步已取消");
-    // Folder names are decorative. The documents still sync if the private
-    // directory endpoint changes.
+    // Directory layout is additive metadata. The documents still sync if the
+    // private directory endpoint changes.
   }
-  return names;
+  return index;
 }
 
 export function camscannerTime(value: unknown): string | null {
@@ -302,6 +323,19 @@ const DOCUMENT_PATHS: Record<string, string> = {
   jsonword: "/file/jsonOfficeDetail",
   jsonexcel: "/file/jsonOfficeDetail",
   ocr_txt: "/file/detail",
+};
+const DOCUMENT_MIME_TYPES: Record<string, string> = {
+  ocr: "image/jpeg",
+  limg: "image/jpeg",
+  ocr_txt: "text/plain",
+  pdf: "application/pdf",
+  markdown: "text/markdown",
+  html: "text/html",
+  word: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  jsonword: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  excel: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  jsonexcel: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ppt: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 };
 
 function detectDocumentType(doc: JsonObject, id: string): string {
@@ -433,14 +467,21 @@ function tagIdsFrom(value: unknown): string[] | undefined {
 function buildItem(
   config: CamScannerConfig,
   listed: ListedDocument,
-  folderNames: Map<string, string>,
+  directories: DirectoryIndex,
   signal: AbortSignal,
 ): ScanItem {
   const { doc, id } = listed;
   const type = detectDocumentType(doc, id);
   const title = textValue(doc.title).slice(0, 1000) || id;
-  const folderId = textValue(doc.dir_id) || textValue(doc.folder_id);
-  const folderName = folderId ? folderNames.get(folderId) : undefined;
+  const directFolderId = textValue(doc.dir_id) || textValue(doc.folder_id);
+  const membership = directories.documents.get(id);
+  const folderId = membership?.folderId || directFolderId || undefined;
+  const folderName = membership?.folder || (directFolderId ? directories.names.get(directFolderId) : undefined);
+  // documentFolder() treats kind=file as a filesystem path and otherwise
+  // loses metadata.folder. Store the complete virtual path explicitly so the
+  // file classification keeps the CamScanner directory tree intact.
+  const leaf = pathSegment(title) || id;
+  const relativePath = folderName ? `${folderName}/${leaf}` : leaf;
   const createdAt = camscannerTime(doc.create_time ?? doc.upload_time);
   const updatedAt = camscannerTime(
     doc.modify_time ?? doc.first_page_modify_time ?? doc.upload_time ?? doc.create_time,
@@ -449,11 +490,13 @@ function buildItem(
   const tagIds = tagIdsFrom(doc.tag_ids);
   return {
     externalId: id,
-    kind: "article",
+    kind: "file",
     title,
     description: folderName ? `${folderName} · 扫描全能王文档` : "扫描全能王文档",
     url: `${WEB_ORIGIN}${DOCUMENT_PATHS[type] ?? "/file/detail"}?id=${encodeURIComponent(id)}`,
-    mimeType: "text/markdown",
+    // Native CamScanner "ocr" documents are multi-page scans. Their original
+    // pages are JPEG images, not a PDF; the searchable content below is OCR text.
+    mimeType: DOCUMENT_MIME_TYPES[type] ?? "text/markdown",
     size: size !== undefined && size >= 0 ? size : null,
     sourceCreatedAt: createdAt,
     sourceUpdatedAt: updatedAt,
@@ -463,6 +506,7 @@ function buildItem(
       docType: type,
       ...(folderId ? { folderId } : {}),
       ...(folderName ? { folder: folderName } : {}),
+      relativePath,
       ...(tagIds?.length ? { tagIds } : {}),
     },
     load: () => loadDocumentContent(config, id, title, folderName, signal),
@@ -495,7 +539,7 @@ const connector: Connector = {
     const parsed = parseCamScannerConfig(config);
     const { documents, invalidCount } = await fetchDocumentList(parsed, ctx.signal);
     if (ctx.signal.aborted) throw new Error("同步已取消");
-    const folderNames = await fetchFolderNames(parsed, ctx.signal);
+    const directories = await fetchDirectories(parsed, ctx.signal);
     if (ctx.signal.aborted) throw new Error("同步已取消");
 
     const capped = documents.length > parsed.maxDocs;
@@ -515,7 +559,7 @@ const connector: Connector = {
     for (const listed of documents.slice(0, parsed.maxDocs)) {
       if (ctx.signal.aborted) throw new Error("同步已取消");
       scanned += 1;
-      const item = buildItem(parsed, listed, folderNames, ctx.signal);
+      const item = buildItem(parsed, listed, directories, ctx.signal);
       ctx.onProgress({ processed: scanned, total: Math.min(documents.length, parsed.maxDocs), current: item.title });
       yield item;
     }

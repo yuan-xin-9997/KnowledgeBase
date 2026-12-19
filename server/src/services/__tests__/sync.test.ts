@@ -28,10 +28,10 @@ afterAll(() => {
   fs.rmSync(temp, { recursive: true, force: true });
 });
 
-async function run() {
+async function run(options: { force?: boolean } = {}) {
   const jobId = `test-${crypto.randomUUID()}`;
   db.prepare("INSERT INTO sync_jobs(id,source_id,user_id,status,created_at) VALUES(?,?,?,'queued',?)").run(jobId, sourceId, userId, new Date().toISOString());
-  return sync.runJob(userId, sourceId, jobId);
+  return sync.runJob(userId, sourceId, jobId, options);
 }
 function activeCount() { return (db.prepare("SELECT COUNT(*) n FROM documents WHERE source_id = ? AND deleted_at IS NULL").get(sourceId) as { n: number }).n; }
 
@@ -105,5 +105,34 @@ it("records item failures and retries only those items without deleting unrelate
     expect(activeCount()).toBe(2);
     expect(db.prepare("SELECT action FROM sync_items WHERE job_id = ?").all(retried.id)).toEqual([{ action: "updated" }]);
     expect(() => sync.startSync(userId, sourceId, { retryJobId: retried.id })).toThrow("没有可重试");
+  } finally { scan.mockRestore(); }
+});
+
+it("updates kind, mime type and path metadata when a forced sync reclassifies a document", async () => {
+  const connector = (await import("../../connectors/index.js")).getConnector("local")!;
+  let kind: "article" | "file" = "article";
+  const scan = vi.spyOn(connector, "scan").mockImplementation(async function* () {
+    yield {
+      externalId: "reclassified",
+      title: "重新归类的扫描件",
+      kind,
+      mimeType: kind === "file" ? "image/jpeg" : "text/markdown",
+      metadata: { relativePath: "归档/重新归类的扫描件" },
+      load: async () => ({ content: "可搜索的 OCR 正文", contentFormat: "markdown" as const }),
+    };
+    return { complete: true, scanned: 1 };
+  });
+  try {
+    await run();
+    expect(db.prepare("SELECT kind, mime_type FROM documents WHERE external_id = 'reclassified'").get())
+      .toEqual({ kind: "article", mime_type: "text/markdown" });
+    kind = "file";
+    await run({ force: true });
+    expect(db.prepare("SELECT kind, mime_type, metadata FROM documents WHERE external_id = 'reclassified'").get())
+      .toMatchObject({
+        kind: "file",
+        mime_type: "image/jpeg",
+        metadata: JSON.stringify({ relativePath: "归档/重新归类的扫描件" }),
+      });
   } finally { scan.mockRestore(); }
 });

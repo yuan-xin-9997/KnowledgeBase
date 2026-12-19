@@ -224,7 +224,7 @@ export async function runJob(
               source_updated_at, file_path, metadata, created_at, updated_at, deleted_at)
              VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
              ON CONFLICT(source_id, external_id) DO UPDATE SET
-               title = excluded.title, description = excluded.description, author = excluded.author,
+               kind = excluded.kind, title = excluded.title, description = excluded.description, author = excluded.author,
                url = excluded.url, mime_type = excluded.mime_type, size = excluded.size,
                content = excluded.content, content_format = excluded.content_format,
                published_at = excluded.published_at, source_created_at = excluded.source_created_at,
@@ -302,10 +302,11 @@ export async function runJob(
             stats.created += 1;
           } else {
             db.prepare(
-              `UPDATE documents SET title = ?, description = ?, mime_type = ?, size = ?,
+              `UPDATE documents SET kind = ?, title = ?, description = ?, mime_type = ?, size = ?,
                 source_created_at = ?, source_updated_at = ?, file_path = ?, metadata = ?, updated_at = ?
                WHERE id = ?`,
             ).run(
+              item.kind,
               item.title,
               item.description ?? null,
               item.mimeType ?? null,

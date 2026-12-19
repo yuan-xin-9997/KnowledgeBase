@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentPathInfo } from "../document-meta.js";
+import { documentFolder, documentPathInfo } from "../document-meta.js";
 
 describe("document path info", () => {
   it("keeps the path stored by local and SMB connectors", () => {
@@ -22,5 +22,13 @@ describe("document path info", () => {
   it("falls back to the title when a source exposes no location", () => {
     expect(documentPathInfo(null, "card-2", "article", "一篇没有目录的文章"))
       .toEqual({ folder: "", relativePath: "一篇没有目录的文章" });
+  });
+
+  it("keeps cloud scan directories for file-kind documents without local bytes", () => {
+    const metadata = JSON.stringify({ folder: "生活/票据", relativePath: "生活/票据/十一月发票" });
+    expect(documentPathInfo(metadata, "a".repeat(24), "file", "十一月发票"))
+      .toEqual({ folder: "生活/票据", relativePath: "生活/票据/十一月发票" });
+    expect(documentFolder(metadata, "a".repeat(24), "file")).toBe("生活/票据");
+    expect(documentFolder(JSON.stringify({ relativePath: "未归类扫描" }), "b".repeat(24), "file")).toBe("");
   });
 });

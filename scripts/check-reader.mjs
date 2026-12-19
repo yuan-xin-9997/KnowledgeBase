@@ -82,6 +82,17 @@ assert.equal(new URL("http://test" + folderRequest).searchParams.has("parent"), 
 assert.equal(new URL("http://test" + folderRequest).searchParams.get("parent"), "");
 globalThis.fetch = originalFetch;
 import { previewKind } from "../web/src/lib/documentPreview.ts";
-for (const [mimeType, filePath, expected] of [["application/pdf", "a", "pdf"], ["text/html; charset=utf-8", null, "html"], ["audio/mpeg", null, "audio"], ["video/mp4", null, "video"], [null, "a.PDF", "pdf"], [null, "a.mp3", "audio"], [null, "a.webm", "video"], ["text/plain", "a.txt", null]]) {
-  assert.equal(previewKind({ mimeType, filePath, kind: "file", url: null }), expected);
+for (const [mimeType, filePath, url, fileAvailable, expected] of [
+  ["application/pdf", "a", null, true, "pdf"],
+  ["application/pdf", null, "https://example.test/detail?id=1", false, null],
+  ["application/pdf", null, "https://example.test/files/a.pdf?download=1", false, "pdf"],
+  ["text/html; charset=utf-8", null, null, false, "html"],
+  ["audio/mpeg", null, null, false, "audio"],
+  ["video/mp4", null, null, false, "video"],
+  [null, "a.PDF", null, false, "pdf"],
+  [null, "a.mp3", null, false, "audio"],
+  [null, "a.webm", null, false, "video"],
+  ["text/plain", "a.txt", null, false, null],
+]) {
+  assert.equal(previewKind({ mimeType, filePath, kind: "file", url, fileAvailable }), expected);
 }
