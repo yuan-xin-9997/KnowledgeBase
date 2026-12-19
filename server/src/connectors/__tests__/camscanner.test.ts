@@ -124,6 +124,46 @@ it("syncs CamScanner documents, folders and OCR text without exposing the token"
   expect(JSON.stringify(result)).not.toContain(token);
 });
 
+it("keeps documents when the real API omits cached OCR and accepts string tag IDs", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      const request = new URL(url);
+      if (request.pathname.endsWith("/query_doc_list")) {
+        return json({
+          error_code: 0,
+          data: {
+            doc_list: [
+              { file_name: "64b7c4f2a1b2c3d4e5f60718", title: "没有 OCR 的扫描件", tag_ids: "64b7c4f2a1b2c3d4e5f60719" },
+              { file_name: "64b7c4f2a1b2c3d4e5f60720", title: "空 OCR 结果", tag_ids: " 64b7c4f2a1b2c3d4e5f60719, 64b7c4f2a1b2c3d4e5f60719, 64b7c4f2a1b2c3d4e5f6071a " },
+            ],
+          },
+        });
+      }
+      if (request.pathname.endsWith("/query_doc_count")) return json({ ret: 0, data: { count: 2 } });
+      if (request.pathname.endsWith("/query_dir/v2")) return json({ error_code: 0, dirs: [] });
+      if (request.pathname.endsWith("/query_capy_ocr_list")) {
+        return json({
+          error_code: 0,
+          data: request.searchParams.get("doc_id") === "64b7c4f2a1b2c3d4e5f60718" ? {} : { ocr_list: null },
+        });
+      }
+      throw new Error(`unexpected request: ${request.pathname}`);
+    }),
+  );
+
+  const result = await collect(camscanner, { token: "dummy" });
+  expect(result.summary).toMatchObject({ complete: true, scanned: 2 });
+  expect(result.items[0].item.metadata?.tagIds).toEqual(["64b7c4f2a1b2c3d4e5f60719"]);
+  expect(result.items[1].item.metadata?.tagIds).toEqual(["64b7c4f2a1b2c3d4e5f60719", "64b7c4f2a1b2c3d4e5f6071a"]);
+  for (const { item, loaded } of result.items) {
+    expect(item.title).toBeTruthy();
+    expect(loaded.title).toBe(item.title);
+    expect(loaded.content).toBe("");
+    expect(loaded.metadata).toEqual({ ocrPageCount: 0, ocrPageTotal: 0 });
+  }
+});
+
 it("uses the international API when configured and never includes tokens in errors", async () => {
   const token = "intl-secret-token";
   let seen: URL | undefined;
@@ -232,7 +272,19 @@ it("rejects malformed doc and OCR responses instead of syncing an empty collecti
         ? json({ error_code: 0, data: { doc_list: [{ file_name: "one.jdoc", title: "一" }] } })
         : url.includes("/query_dir/v2")
           ? json({ error_code: 0, dirs: [] })
-          : json({ error_code: 0, data: {} }),
+          : json({ error_code: 0, data: { ocr_list: "not-an-array" } }),
+    ),
+  );
+  await expect(collect(camscanner, { token: "dummy" })).rejects.toThrow("OCR 结果格式无效");
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url.includes("/query_doc_list")
+        ? json({ error_code: 0, data: { doc_list: [{ file_name: "one.jdoc", title: "一" }] } })
+        : url.includes("/query_dir/v2")
+          ? json({ error_code: 0, dirs: [] })
+          : json({ error_code: 0, data: "not-an-object" }),
     ),
   );
   await expect(collect(camscanner, { token: "dummy" })).rejects.toThrow("OCR 结果格式无效");

@@ -370,15 +370,22 @@ async function loadDocumentContent(
     { token: config.token, doc_id: id, type: 1 },
     signal,
   );
-  const data = isRecord(payload.data) ? payload.data : null;
-  if (!data || !Array.isArray(data.ocr_list)) {
+  const rawData = payload.data;
+  if (rawData !== undefined && rawData !== null && !isRecord(rawData)) {
     throw new Error("扫描全能王 OCR 结果格式无效");
   }
+  const rawPages = isRecord(rawData) ? rawData.ocr_list : undefined;
+  if (rawPages !== undefined && rawPages !== null && !Array.isArray(rawPages)) {
+    throw new Error("扫描全能王 OCR 结果格式无效");
+  }
+  // The real API answers with `data: {}` when a document has no cached OCR.
+  // Keep the document and its title instead of failing the whole sync.
+  const pages: unknown[] = Array.isArray(rawPages) ? rawPages : [];
 
   const blocks: string[] = [];
   let pageCount = 0;
   let invalidPages = 0;
-  for (const [index, entry] of data.ocr_list.entries()) {
+  for (const [index, entry] of pages.entries()) {
     if (!isRecord(entry) || typeof entry.ocr !== "string") {
       invalidPages += 1;
       continue;
@@ -403,10 +410,24 @@ async function loadDocumentContent(
     contentFormat: "markdown",
     metadata: {
       ocrPageCount: pageCount,
-      ocrPageTotal: data.ocr_list.length,
+      ocrPageTotal: pages.length,
       ...(invalidPages ? { ocrInvalidPageCount: invalidPages } : {}),
     },
   };
+}
+
+function tagIdsFrom(value: unknown): string[] | undefined {
+  const raw = Array.isArray(value)
+    ? value
+    : typeof value === "string"
+      ? value.split(/[,，]/)
+      : [];
+  const tags = raw
+    .filter((tag): tag is string | number => typeof tag === "string" || typeof tag === "number")
+    .map((tag) => String(tag).trim())
+    .filter(Boolean);
+  const unique = [...new Set(tags)].slice(0, 100);
+  return unique.length ? unique : undefined;
 }
 
 function buildItem(
@@ -425,9 +446,7 @@ function buildItem(
     doc.modify_time ?? doc.first_page_modify_time ?? doc.upload_time ?? doc.create_time,
   );
   const size = numberValue(doc.size ?? doc.file_size ?? doc.doc_size);
-  const tagIds = Array.isArray(doc.tag_ids)
-    ? doc.tag_ids.filter((tag): tag is string | number => typeof tag === "string" || typeof tag === "number").map(String).slice(0, 100)
-    : undefined;
+  const tagIds = tagIdsFrom(doc.tag_ids);
   return {
     externalId: id,
     kind: "article",
