@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { FolderOpen } from "lucide-react";
 import type { DocumentDetail } from "../../lib/types";
 import { documentPathSegments, folderBrowseUrl } from "../../lib/library";
-import { sourceTypeLabel } from "../../lib/format";
+import { documentTypeLabel, sourceTypeLabel } from "../../lib/format";
 
 /**
  * Shows where a document lives: its source, the path below that source and the
@@ -15,7 +15,7 @@ export default function DocumentOrigin({ doc, showSource = true }: { doc: Docume
   const folders = segments.slice(0, -1);
   const leaf = segments[segments.length - 1] || "";
   const hasPath = segments.length > 1 || (segments.length === 1 && leaf !== doc.title);
-  const kind = doc.mimeType?.includes("pdf") ? "PDF 文档" : doc.kind === "article" ? "文章" : "专业资料";
+  const kind = documentTypeLabel(doc);
   const typeLabel = sourceTypeLabel(doc.sourceType);
   const showType = !doc.sourceName.toLowerCase().includes(typeLabel.toLowerCase());
   if (!showSource && !hasPath) return null;

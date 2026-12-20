@@ -10,7 +10,7 @@ import ReaderPane from "../components/library/ReaderPane";
 import { api } from "../lib/api";
 import { cleanExcerpt, loadSavedViews, savedQuery, storeSavedViews, readPreference, writePreference } from "../lib/library";
 import type { SearchResponse, Source } from "../lib/types";
-import { formatDate, formatNumber, kindLabel } from "../lib/format";
+import { documentTypeLabel, formatDate, formatNumber } from "../lib/format";
 
 const PAGE_SIZE = 30;
 export default function LibraryPage() {
@@ -178,12 +178,11 @@ export default function LibraryPage() {
           : !items.length ? <div className="library-empty"><FolderOpen size={29} /><h2>{q || activeFilters ? "没有匹配的资料" : "把你的知识连接到这里"}</h2><p>{q || activeFilters ? "试试更短的关键词，或调整筛选条件。" : "接入 Cubox、NAS、语雀或扫描全能王，文章与文档就会出现在这里。"}</p>{q || activeFilters ? <button className="btn btn-ghost btn-sm" onClick={reset}>清除筛选</button> : <Link to="/sources" className="btn btn-primary btn-sm">添加信息来源</Link>}</div>
           : items.map(item => {
             const excerpt = cleanExcerpt(item.snippet, item.title);
-            const isPdf = item.mimeType?.includes("pdf");
             const selected = selectedId === item.id;
             return <button type="button" role="option" aria-selected={selected} id={"library-row-" + item.id} key={item.id}
               className={"library-row " + (selected ? "selected" : "")} onClick={() => selectDocument(item.id)}>
               <div className="library-row-top"><span className={"document-type-icon " + (item.kind === "article" ? "article" : "")}>{item.kind === "article" ? <BookOpen size={15} /> : <FileText size={15} />}</span>
-                <span className="library-row-type">{isPdf ? "PDF" : kindLabel(item.kind)}</span><time>{formatDate(item.sourceCreatedAt || item.publishedAt || item.updatedAt)}</time></div>
+                <span className="library-row-type">{documentTypeLabel(item)}</span><time>{formatDate(item.sourceCreatedAt || item.publishedAt || item.updatedAt)}</time></div>
               <h2><Highlight text={item.title} terms={result?.terms || []} /></h2>
               <p>{excerpt ? <Highlight text={excerpt} terms={result?.terms || []} /> : <span className="library-metadata-only">{item.kind === "file" ? "文件信息 · 暂无正文摘要" : "打开查看这条资料"}</span>}</p>
               <div className="library-row-bottom"><span><i className={"source-dot " + (item.kind === "article" ? "violet" : "")} />{item.sourceName}</span>{!!item.duplicateCount && <span className="row-tag">相同正文 {item.duplicateCount + 1} 份</span>}{item.tags[0] && <span className="row-tag">#{item.tags[0]}</span>}{selected && <span className="reading-indicator">阅读中</span>}</div>

@@ -56,6 +56,63 @@ export function kindLabel(kind: string): string {
   return map[kind] ?? kind;
 }
 
+const mimeTypeLabels: Record<string, string> = {
+  "image/jpeg": "JPG 图片",
+  "image/png": "PNG 图片",
+  "image/webp": "WebP 图片",
+  "image/gif": "GIF 图片",
+  "image/svg+xml": "SVG 图片",
+  "image/tiff": "TIFF 图片",
+  "image/heic": "HEIC 图片",
+  "application/msword": "Word 文档",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word 文档",
+  "application/vnd.ms-excel": "Excel 表格",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "Excel 表格",
+  "application/vnd.ms-powerpoint": "PPT 演示文稿",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "PPT 演示文稿",
+  "application/epub+zip": "EPUB 电子书",
+  "application/rtf": "RTF 文档",
+  "text/rtf": "RTF 文档",
+  "text/markdown": "Markdown 文档",
+  "text/plain": "文本文件",
+  "text/html": "HTML 网页",
+  "application/xhtml+xml": "HTML 网页",
+  "text/csv": "CSV 表格",
+  "application/json": "JSON 文件",
+  "application/xml": "XML 文件",
+  "text/xml": "XML 文件",
+  "application/yaml": "YAML 文件",
+  "text/yaml": "YAML 文件",
+  "application/sql": "SQL 文件",
+};
+
+/**
+ * Labels a document by what it actually is. `kind` only separates high-level
+ * groups such as articles, notes and files; for files the MIME type supplies
+ * the useful distinction (for example JPG image vs PDF vs Word document).
+ */
+export function documentTypeLabel(doc: { kind: string; mimeType?: string | null }): string {
+  const mime = doc.mimeType?.split(";")[0].trim().toLowerCase() || "";
+  if (doc.kind === "article") return "文章";
+  if (doc.kind === "note") return "笔记";
+  if (doc.kind === "pdf" || mime === "application/pdf" || mime.endsWith("/pdf")) return "PDF 文档";
+  const known = mimeTypeLabels[mime];
+  if (known) return known;
+  if (mime.startsWith("image/")) return "图片";
+  if (mime.startsWith("audio/")) return "音频";
+  if (mime.startsWith("video/")) return "视频";
+  if (
+    mime === "application/javascript" ||
+    mime === "application/typescript" ||
+    mime === "application/x-sh" ||
+    mime === "text/css" ||
+    mime === "text/javascript" ||
+    mime.startsWith("text/x-")
+  ) return "代码文件";
+  if (mime.startsWith("text/")) return "文本文件";
+  return kindLabel(doc.kind);
+}
+
 export function sourceTypeLabel(type: string): string {
   const map: Record<string, string> = {
     local: "本地目录",

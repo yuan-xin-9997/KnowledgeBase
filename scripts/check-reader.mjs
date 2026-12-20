@@ -96,3 +96,25 @@ for (const [mimeType, filePath, url, fileAvailable, expected] of [
 ]) {
   assert.equal(previewKind({ mimeType, filePath, kind: "file", url, fileAvailable }), expected);
 }
+const { documentTypeLabel } = await import("../web/src/lib/format.ts");
+for (const [kind, mimeType, expected] of [
+  ["file", "image/jpeg", "JPG 图片"],
+  ["file", "application/pdf", "PDF 文档"],
+  ["file", "application/pdf; charset=binary", "PDF 文档"],
+  ["pdf", null, "PDF 文档"],
+  ["file", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Word 文档"],
+  ["file", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Excel 表格"],
+  ["file", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "PPT 演示文稿"],
+  ["file", "text/markdown", "Markdown 文档"],
+  ["file", "text/plain", "文本文件"],
+  ["file", "text/x-python", "代码文件"],
+  ["article", "text/markdown", "文章"],
+  ["note", "text/markdown", "笔记"],
+  ["file", "application/octet-stream", "文件"],
+  ["file", null, "文件"],
+]) {
+  const actual = documentTypeLabel({ kind, mimeType });
+  assert.equal(actual, expected, `${kind} / ${mimeType}`);
+  assert.notEqual(actual, "专业资料");
+}
+console.log("Document type checks passed: labels reflect actual kind and MIME type.");

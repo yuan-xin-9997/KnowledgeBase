@@ -26,9 +26,9 @@ import { useToast } from "../components/Toast";
 import { ApiError, api } from "../lib/api";
 import type { DocumentDetail } from "../lib/types";
 import {
+  documentTypeLabel,
   formatBytes,
   formatDate,
-  kindLabel,
   sourceTypeLabel,
 } from "../lib/format";
 
@@ -227,7 +227,7 @@ export default function DocumentPage() {
             >
               {doc.sourceName}
             </Link>
-            <span className="chip chip-outline">{kindLabel(doc.kind)}</span>
+            <span className="chip chip-outline">{documentTypeLabel(doc)}</span>
             {doc.tags.map((tag) => (
               <Link
                 key={tag}
@@ -343,7 +343,7 @@ export default function DocumentPage() {
                 <MetaRow label="相对路径">
                   <span className="break-all">{doc.relativePath}</span>
                 </MetaRow>
-                <MetaRow label="类型">{kindLabel(doc.kind)}</MetaRow>
+                <MetaRow label="类型">{documentTypeLabel(doc)}</MetaRow>
                 <MetaRow label="外部 ID">
                   <span className="flex items-start gap-1.5">
                     <span className="min-w-0 flex-1 break-all font-mono text-[11.5px] text-[var(--muted)]">
@@ -397,4 +397,3 @@ export default function DocumentPage() {
     </div>
   );
 }
-
