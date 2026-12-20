@@ -811,6 +811,24 @@ mark {
 .image-dialog-tools { display: flex; justify-content: center; align-items: center; gap: 16px; padding: 12px; font-size: 13px; }
 .image-dialog-viewport { display: block; max-height: 80vh; overflow: auto; }
 .image-dialog-viewport img { display: block; height: auto; margin: auto; }
+.reader-gallery { margin: 0 0 24px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.reader-gallery-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
+.reader-gallery-kicker { display: block; font-size: 10px; line-height: 1.4; letter-spacing: .12em; font-weight: 700; color: var(--accent-strong); }
+.reader-gallery-head h2 { margin: 2px 0 0; font-family: var(--font-display); font-size: 17px; line-height: 1.35; font-weight: 600; color: var(--ink); }
+.reader-gallery-count { flex: none; font-size: 11px; line-height: 1.6; color: var(--muted); }
+.reader-gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 11px; }
+.reader-gallery-item { min-width: 0; margin: 0; padding: 7px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); }
+.reader-gallery-item .reader-image { display: block; }
+.reader-gallery-item .reader-image-open { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 6px; background: var(--paper-2); }
+.reader-gallery-item .reader-image-open img { width: 100%; height: 100%; object-fit: contain; }
+.reader-gallery-item .reader-image-error { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 100px; text-align: center; }
+.reader-gallery-item figcaption { margin-top: 6px; font-size: 11px; line-height: 1.5; text-align: center; color: var(--muted); }
+@media (max-width: 520px) {
+  .reader-gallery { padding: 13px; }
+  .reader-gallery-grid { grid-template-columns: 1fr; }
+  .reader-gallery-item .reader-image-open { aspect-ratio: auto; max-height: 72vh; }
+  .reader-gallery-item .reader-image-open img { width: auto; max-width: 100%; height: auto; max-height: 72vh; }
+}
 .reading-duplicates { font-size: 12px; margin: 8px 0 16px; color: var(--muted); }
 .reading-duplicates a { display: block; color: var(--accent-strong); padding: 4px; }
 .sync-details { margin-top: 8px; }

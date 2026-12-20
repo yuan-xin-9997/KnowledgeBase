@@ -7,6 +7,7 @@ import { useAuth } from "../../context/AuthContext";
 import { readPreference, writePreference } from "../../lib/library";
 import { documentOutline, passageOffset } from "../../lib/reading";
 import ReaderImage from "./ReaderImage";
+import ReaderGallery from "./ReaderGallery";
 import Highlight from "./Highlight";
 
 interface MdNode { type: string; value?: string; children?: MdNode[]; position?: { start: { offset?: number } }; data?: { hName?: string; hProperties?: Record<string, unknown> } }
@@ -81,6 +82,7 @@ export default function ReadingBody({ document, query = "", passage = "", scroll
     <div className="reading-tools"><span>阅读进度 {progress}%{limit < content.length ? " · 正文尚未全部载入" : ""}</span><button onClick={() => { if (scrollRoot?.current) scrollRoot.current.scrollTo({ top: 0 }); else window.scrollTo({ top: 0 }); }}>回到顶部</button>{outline.length > 0 && <button aria-expanded={outlineOpen} onClick={() => setOutlineOpen(value => !value)}>文章大纲</button>}</div>
     {outlineOpen && <nav className="reading-outline" aria-label="文章大纲">{outline.map(item => <button key={item.offset} style={{ paddingLeft: 8 + (item.level - 1) * 12 }} onClick={() => requestJump(item.offset)}>{item.title}</button>)}</nav>}
     {passage && offset < 0 && <p role="status">原文可能已更新，未能定位引用片段。</p>}
+    <ReaderGallery document={document} />
     <div ref={body} className={"prose-kb reader-content " + (document.contentFormat === "markdown" ? "" : "reader-plain")}>
       {document.contentFormat === "markdown" ? <ReactMarkdown remarkPlugins={[remarkGfm, plugin]} components={markdownComponents}>{content.slice(0, limit)}</ReactMarkdown> : content.slice(0, limit).split("\n").map((line, index) => { const start = lineOffset; lineOffset += line.length + 1; return <span key={index} data-offset={start}><Highlight text={line} terms={terms} />{"\n"}</span>; })}
     </div>

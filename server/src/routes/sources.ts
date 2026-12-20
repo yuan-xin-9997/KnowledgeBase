@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { db, nowIso } from "../db.js";
+import { config as appConfig } from "../config.js";
 import { requireUser } from "../auth.js";
 import { badRequest, parseBody, parseQuery, sendError } from "../util.js";
 import {
@@ -12,6 +13,7 @@ import {
   updateSource,
 } from "../services/sources.js";
 import { getJob, isSourceSyncing, startSync } from "../services/sync.js";
+import { clearSourceImages } from "../services/image-cache.js";
 import { listConnectors } from "../connectors/index.js";
 
 const sourceSchema = z.object({
@@ -89,6 +91,27 @@ export default async function sourceRoutes(app: FastifyInstance): Promise<void> 
       const { id } = request.params as { id: string };
       deleteSource(user.id, id);
       reply.send({ ok: true });
+    } catch (error) {
+      sendError(reply, error);
+    }
+  });
+
+  app.delete("/api/sources/:id/images", async (request, reply) => {
+    const user = requireUser(request, reply);
+    if (!user) return;
+    try {
+      const { id } = request.params as { id: string };
+      const source = getSourceRow(user.id, id);
+      if (source.type !== "cubox" && source.type !== "camscanner") {
+        reply.code(400).send({ error: "该信息来源不支持离线图片缓存" });
+        return;
+      }
+      if (isSourceSyncing(id)) {
+        reply.code(409).send({ error: "该来源正在同步，请先取消同步再清理图片缓存" });
+        return;
+      }
+      const result = await clearSourceImages(appConfig.dataDir, user.id, id);
+      reply.send({ ok: true, ...result });
     } catch (error) {
       sendError(reply, error);
     }

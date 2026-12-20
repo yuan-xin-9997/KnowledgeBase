@@ -1,5 +1,10 @@
 import { sourceFolders } from "../services/folders.js";
 import { markdownImages, sourceDocumentPath } from "../services/document-images.js";
+import {
+  listCachedDocumentAssets,
+  removeDocumentImages,
+  resolveCachedAssetPath,
+} from "../services/image-cache.js";
 import { documentPathInfo } from "../services/document-meta.js";
 import { getSourceRow, sourceConfig } from "../services/sources.js";
 import { parseLocalConfig } from "../connectors/local.js";
@@ -14,7 +19,7 @@ import { requireUser } from "../auth.js";
 import { parseQuery, sendError, searchDate } from "../util.js";
 import { removeFromIndex, searchDocuments } from "../services/search.js";
 import { contentTypeForText, isTextualContentType, TEXT_SAMPLE_BYTES } from "../services/text-response.js";
-import type { DocumentRow } from "../types.js";
+import type { DocumentAssetRow, DocumentRow } from "../types.js";
 
 const listSchema = z.object({
   q: z.string().trim().max(500).optional(),
@@ -222,10 +227,63 @@ export default async function documentRoutes(app: FastifyInstance): Promise<void
         tags: tagsOf(row.id),
         createdAt: row.created_at,
         updatedAt: row.updated_at,
+        assets: listCachedDocumentAssets(row.id),
         duplicates: row.file_hash ? db.prepare(`SELECT d.id, d.title, s.name AS sourceName FROM documents d JOIN sources s ON s.id = d.source_id WHERE d.user_id = ? AND d.file_hash = ? AND d.id != ? AND d.deleted_at IS NULL LIMIT 30`).all(user.id, row.file_hash, row.id) : [],
         fileAvailable: Boolean(row.file_path && fs.existsSync(row.file_path)) || row.source_type === "smb",
       },
     });
+  });
+
+  app.get("/api/documents/:id/assets/:assetId", async (request, reply) => {
+    const user = requireUser(request, reply);
+    if (!user) return;
+    try {
+      const { id, assetId } = request.params as { id: string; assetId: string };
+      const row = db
+        .prepare(
+          `SELECT a.* FROM document_assets a
+           JOIN documents d ON d.id = a.document_id
+           WHERE a.id = ? AND a.document_id = ? AND a.user_id = ? AND d.user_id = ?
+             AND d.deleted_at IS NULL AND a.status = 'cached'`,
+        )
+        .get(assetId, id, user.id, user.id) as DocumentAssetRow | undefined;
+      const mimeByExtension: Record<string, string> = {
+        jpg: "image/jpeg",
+        png: "image/png",
+        gif: "image/gif",
+        webp: "image/webp",
+      };
+      const extension = row?.file_name?.split(".").pop()?.toLowerCase() ?? "";
+      if (!row || !row.file_name || !row.mime_type || mimeByExtension[extension] !== row.mime_type) {
+        return reply.code(404).send({ error: "图片缓存不存在" });
+      }
+      const filePath = resolveCachedAssetPath(config.dataDir, user.id, row.source_id, row.file_name);
+      if (!filePath) return reply.code(404).send({ error: "图片缓存不存在" });
+      let stat: fs.Stats;
+      try {
+        stat = await fs.promises.stat(filePath);
+      } catch {
+        return reply.code(404).send({ error: "图片缓存不存在" });
+      }
+      if (!stat.isFile()) return reply.code(404).send({ error: "图片缓存不存在" });
+      const etag = row.sha256 ? `"${row.sha256}"` : null;
+      if (etag) {
+        reply.header("ETag", etag);
+        const previous = request.headers["if-none-match"];
+        if (typeof previous === "string" && previous.split(",").some((value) => value.trim() === etag)) {
+          return reply.code(304).send();
+        }
+      }
+      return reply
+        .header("Content-Type", row.mime_type)
+        .header("Content-Length", stat.size)
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Content-Security-Policy", "sandbox")
+        .header("Cache-Control", "private, no-cache")
+        .send(fs.createReadStream(filePath));
+    } catch {
+      return reply.code(404).send({ error: "图片缓存不存在" });
+    }
   });
 
   app.get("/api/documents/:id/file", async (request, reply) => {
@@ -309,6 +367,13 @@ export default async function documentRoutes(app: FastifyInstance): Promise<void
     const user = requireUser(request, reply);
     if (!user) return;
     const { id } = request.params as { id: string };
+    const row = db
+      .prepare("SELECT id, source_id FROM documents WHERE id = ? AND user_id = ?")
+      .get(id, user.id) as { id: string; source_id: string } | undefined;
+    if (!row) {
+      reply.code(404).send({ error: "文档不存在" });
+      return;
+    }
     const result = db
       .prepare("UPDATE documents SET deleted_at = ?, updated_at = ? WHERE id = ? AND user_id = ?")
       .run(new Date().toISOString(), new Date().toISOString(), id, user.id);
@@ -317,6 +382,11 @@ export default async function documentRoutes(app: FastifyInstance): Promise<void
       return;
     }
     removeFromIndex(id);
+    try {
+      await removeDocumentImages(config.dataDir, user.id, row.source_id, id);
+    } catch {
+      console.warn("清理文档图片缓存失败");
+    }
     reply.send({ ok: true });
   });
 }

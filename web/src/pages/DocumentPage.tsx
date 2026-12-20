@@ -167,6 +167,7 @@ export default function DocumentPage() {
   const originalUrl = httpUrl(doc.url);
   const displayDate = doc.sourceCreatedAt || doc.publishedAt || doc.createdAt;
   const hasContent = Boolean(doc.content && doc.content.trim());
+  const hasPageImages = Boolean(doc.assets?.some((asset) => asset.kind === "page" && asset.url));
 
   return (
     <div className="px-6 py-7 lg:px-10 lg:py-9">
@@ -273,7 +274,7 @@ export default function DocumentPage() {
                 </p>
               )}
 
-              {mediaKind ? <DocumentPreview key={doc.id} document={doc} kind={mediaKind} /> : hasContent ? (
+              {mediaKind ? <DocumentPreview key={doc.id} document={doc} kind={mediaKind} /> : hasContent || hasPageImages ? (
                 <ReadingBody key={doc.id} document={doc} query={searchParams.get("q") || ""} passage={searchParams.get("passage") || ""} />
               ) : (
                 <div className="flex flex-col items-center justify-center py-12 text-center">

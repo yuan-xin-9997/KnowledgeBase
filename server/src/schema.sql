@@ -265,3 +265,25 @@ CREATE TABLE IF NOT EXISTS ai_route_logs (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ai_route_logs_user ON ai_route_logs(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS document_assets (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  source_url TEXT NOT NULL,
+  page_index INTEGER,
+  file_name TEXT,
+  mime_type TEXT,
+  size INTEGER,
+  sha256 TEXT,
+  status TEXT NOT NULL,
+  error TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(document_id, kind, source_url)
+);
+CREATE INDEX IF NOT EXISTS idx_document_assets_source_status ON document_assets(source_id, status);
+CREATE INDEX IF NOT EXISTS idx_document_assets_document ON document_assets(document_id, kind);
+CREATE INDEX IF NOT EXISTS idx_document_assets_file ON document_assets(source_id, file_name);

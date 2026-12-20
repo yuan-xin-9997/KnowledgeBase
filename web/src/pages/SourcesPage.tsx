@@ -1,7 +1,7 @@
 import SyncJobDetails from "../components/sources/SyncJobDetails";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Database, Plus, RefreshCw, Pencil, Trash2, PlugZap, History, StopCircle } from "lucide-react";
+import { Database, Plus, RefreshCw, Pencil, Trash2, PlugZap, History, StopCircle, ImageOff } from "lucide-react";
 import PageHeader from "../components/PageHeader";
 import EmptyState from "../components/EmptyState";
 import Spinner from "../components/Spinner";
@@ -9,7 +9,7 @@ import SourceEditor from "../components/sources/SourceEditor";
 import { describeApiError, formatAbsoluteTime, formatStatsSummary, jobStatusMeta, sourceLocation, sourceStatus, syncIntervalLabel } from "../components/sources/sourceUtils";
 import { api } from "../lib/api";
 import type { Source, SyncJob } from "../lib/types";
-import { formatNumber, relativeTime, sourceTypeLabel } from "../lib/format";
+import { formatBytes, formatNumber, relativeTime, sourceTypeLabel } from "../lib/format";
 import { useToast } from "../components/Toast";
 import { useAuth } from "../context/AuthContext";
 
@@ -52,6 +52,18 @@ export default function SourcesPage() {
     catch (reason) { toast(describeApiError(reason), "error"); }
     finally { setJobsLoading(false); }
   };
+  const clearImages = async (source: Source) => {
+    const cached = source.imageCache?.cached ?? 0;
+    if (!cached) { toast("该来源没有已缓存的离线图片", "info"); return; }
+    if (!window.confirm(`清理「${source.name}」已缓存的 ${cached} 张离线图片？正文与 PDF 原件会保留，之后重新同步可再次缓存。`)) return;
+    setBusy(source.id);
+    try {
+      const result = await api.sources.clearImages(source.id);
+      toast(`已清理 ${result.removedAssets} 条图片缓存，释放 ${formatBytes(result.freedBytes)}`, "success");
+      await load();
+    } catch (reason) { toast(describeApiError(reason), "error"); }
+    finally { setBusy(null); }
+  };
   return <div>
     <PageHeader eyebrow="Sources" title="信息来源" description="连接 NAS、SMB、Cubox、语雀或扫描全能王，持续汇集你的知识。" actions={<button className="btn btn-primary btn-sm" onClick={() => edit(null)}><Plus size={14} />添加来源</button>} />
     <div className="px-6 py-7 lg:px-10">
@@ -67,12 +79,19 @@ export default function SourcesPage() {
             <div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="mb-2 flex flex-wrap gap-2"><span className="chip chip-accent">{sourceTypeLabel(source.type)}</span><span className={`chip ${status.chipClass}`}>{status.label}</span>{!source.enabled && <span className="chip chip-outline">已停用</span>}</div><h2 className="font-semibold">{source.name}</h2></div><Link to={`/library?sourceId=${source.id}`} className="shrink-0 text-sm text-[var(--accent-strong)]">{formatNumber(source.docCount)} 条 →</Link></div>
             <p className="mt-3 break-all text-xs leading-5 text-[var(--muted)]">{sourceLocation(source)}</p>
             <p className="mt-2 text-xs text-[var(--muted-2)]">{syncIntervalLabel(source.syncIntervalMinutes)} · 最近同步 {relativeTime(source.lastSyncAt)}</p>
+            {source.imageCache && (source.type === "cubox" || source.type === "camscanner") && <div className="mt-2 break-words text-xs leading-5 text-[var(--muted)]" aria-label="离线图片缓存状态">
+              <span className={source.imageCache.enabled ? "text-[var(--accent-strong)]" : ""}>{source.imageCache.enabled ? "离线图片缓存已开启" : "离线图片缓存已关闭（已缓存图片保留）"}</span>
+              {" · "}已缓存 {formatNumber(source.imageCache.cached)} 张 · 占用 {formatBytes(source.imageCache.bytes)} / {source.imageCache.maxMb} MB
+              {source.imageCache.failed > 0 ? ` · 失败 ${source.imageCache.failed} 张` : ""}
+              {source.imageCache.limited > 0 ? ` · 达到上限 ${source.imageCache.limited} 张` : ""}
+            </div>}
             {source.lastSyncError && !running && <p role="status" className="mt-3 break-words text-xs text-[var(--danger)]">{source.lastSyncError}</p>}
             {source.activeJob?.stats && <p role="status" className="mt-3 text-xs text-[var(--accent-strong)]">{formatStatsSummary(source.activeJob.stats)}</p>}
             <div className="mt-5 flex flex-wrap gap-2">
               <button disabled={disabled || locked || !source.enabled || running} className="btn btn-accent btn-sm" onClick={() => void act(source, "sync")}><RefreshCw size={13} className={running ? "spin" : ""} />同步</button>
               {running ? <button disabled={disabled || locked} className="btn btn-ghost btn-sm" onClick={() => void act(source, "cancel")}><StopCircle size={13} />取消同步</button> : <button disabled={disabled || locked || !source.enabled} className="btn btn-ghost btn-sm" onClick={() => void act(source, "force")}>全量重同步</button>}
               <button disabled={disabled || locked} className="btn btn-ghost btn-sm" onClick={() => void act(source, "test")}><PlugZap size={13} />测试</button>
+              {(source.type === "cubox" || source.type === "camscanner") && <button disabled={disabled || running || !(source.imageCache?.cached)} className="btn btn-ghost btn-sm" onClick={() => void clearImages(source)} aria-label={`清理 ${source.name} 的离线图片缓存`}><ImageOff size={13} />清理离线图片</button>}
               <button disabled={disabled || locked || running} className="btn btn-ghost btn-sm" onClick={() => edit(source)}><Pencil size={13} />编辑</button>
               <button disabled={disabled} className="btn btn-ghost btn-sm" onClick={() => void history(source)}><History size={13} />记录</button>
               <button disabled={disabled || locked || running} className="btn btn-ghost btn-sm" onClick={() => void act(source, "toggle")}>{source.enabled ? "停用" : "启用"}</button>

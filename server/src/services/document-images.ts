@@ -4,7 +4,19 @@ import * as cheerio from "cheerio";
 export function markdownImages(content: string): string {
   return content.replace(/<img\b[^>]*>/gi, (tag) => {
     const image = cheerio.load(tag)("img");
-    const src = image.attr("src") || image.attr("data-src");
+    let src = "";
+    let dataFallback = "";
+    for (const attr of ["src", "data-src", "data-original", "data-lazy-src", "data-actualsrc"]) {
+      const value = image.attr(attr)?.trim();
+      if (!value) continue;
+      if (/^data:/i.test(value)) {
+        if (!dataFallback) dataFallback = value;
+        continue;
+      }
+      src = value;
+      break;
+    }
+    src = src || dataFallback;
     if (!src) return "";
     const alt = (image.attr("alt") || "").replace(/[\[\]\r\n]/g, " ");
     return `![${alt}](<${src.replace(/</g, "%3C").replace(/>/g, "%3E").replace(/\r?\n/g, "")}>)`;

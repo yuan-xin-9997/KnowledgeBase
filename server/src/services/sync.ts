@@ -3,6 +3,16 @@ import { removeCachedAttachment } from "../connectors/smb-cache.js";
 import type { ScanSummary, ScanItem, SyncContext } from "../connectors/types.js";
 import { getConnector } from "../connectors/index.js";
 import { db, newId, nowIso } from "../db.js";
+import {
+  applyDocumentImageCache,
+  hasImageCacheComplete,
+  imageCacheSettings,
+  removeDocumentImages,
+  setImageCacheMarker,
+  type HostLookup,
+  type ImageCacheRunSummary,
+  type ImageTransport,
+} from "./image-cache.js";
 import { getSourceRow, sourceConfig } from "./sources.js";
 import { indexDocument } from "./search.js";
 import type { SourceRow, SyncJobRow } from "../types.js";
@@ -27,6 +37,16 @@ interface ExistingDoc {
   source_updated_at: string | null;
   size: number | null;
   has_content: number | null;
+  metadata: string | null;
+}
+
+export interface SyncRunOptions {
+  force?: boolean;
+  retryJobId?: string;
+  /** Test seams for the offline image downloader; production uses DNS/HTTP. */
+  imageLookup?: HostLookup;
+  imageTransport?: ImageTransport;
+  imageTimeoutMs?: number;
 }
 
 const activeJobs = new Map<string, { jobId: string; controller: AbortController }>();
@@ -58,7 +78,7 @@ export function getJob(userId: string, jobId: string): SyncJobRow {
 export function startSync(
   userId: string,
   sourceId: string,
-  options: { force?: boolean; retryJobId?: string } = {},
+  options: SyncRunOptions = {},
 ): SyncJobRow {
   const source = getSourceRow(userId, sourceId);
   if (options.retryJobId) {
@@ -112,7 +132,7 @@ export async function runJob(
   userId: string,
   sourceId: string,
   jobId: string,
-  options: { force?: boolean; retryJobId?: string } = {},
+  options: SyncRunOptions = {},
 ): Promise<SyncStats> {
   const source = getSourceRow(userId, sourceId);
   const connector = getConnector(source.type);
@@ -139,10 +159,39 @@ export async function runJob(
   ).run(now, jobId);
   updateSourceStatus(sourceId, "running", null);
   const config = sourceConfig(source);
+  const imageSettings = imageCacheSettings(config, source.type);
+  const imageTotals = {
+    cached: 0,
+    reused: 0,
+    failed: 0,
+    limited: 0,
+    truncated: 0,
+    backfillErrors: 0,
+    internalErrors: 0,
+  };
+  const accumulateImages = (result: ImageCacheRunSummary): void => {
+    imageTotals.cached += result.cached;
+    imageTotals.reused += result.reused;
+    imageTotals.failed += result.failed;
+    imageTotals.limited += result.limited;
+    imageTotals.truncated += result.truncated;
+  };
+  const imageSummaryNote = (): string | undefined => {
+    const parts: string[] = [];
+    if (imageTotals.cached || imageTotals.reused || imageTotals.failed || imageTotals.limited) {
+      parts.push(
+        `图片缓存：新增 ${imageTotals.cached} 张、复用 ${imageTotals.reused} 张、失败 ${imageTotals.failed} 张、达到上限 ${imageTotals.limited} 张`,
+      );
+    }
+    if (imageTotals.truncated) parts.push(`${imageTotals.truncated} 张图片超出单文档处理上限，未处理`);
+    if (imageTotals.backfillErrors) parts.push(`${imageTotals.backfillErrors} 篇文档的图片缓存补写失败，稍后同步将重试`);
+    if (imageTotals.internalErrors) parts.push(`${imageTotals.internalErrors} 篇文档的图片缓存处理异常，稍后同步将重试`);
+    return parts.length ? parts.join("；") : undefined;
+  };
   const existing = new Map<string, ExistingDoc>();
   for (const row of db
     .prepare(
-      "SELECT id, external_id, source_updated_at, size, length(content) > 0 AS has_content, deleted_at, file_path FROM documents WHERE source_id = ?",
+      "SELECT id, external_id, source_updated_at, size, length(content) > 0 AS has_content, deleted_at, file_path, metadata FROM documents WHERE source_id = ?",
     )
     .all(sourceId) as Array<ExistingDoc & { external_id: string }>) {
     existing.set(row.external_id, row);
@@ -200,8 +249,54 @@ export async function runJob(
           item.sourceUpdatedAt <= prior.source_updated_at &&
           (item.size == null || prior.size == null || item.size === prior.size);
         if (unchanged) {
-          stats.skipped += 1;
-          record.run(jobId, item.externalId, item.title, "skipped", null);
+          const needsImageBackfill =
+            imageSettings.enabled &&
+            Boolean(prior) &&
+            !hasImageCacheComplete(prior.metadata);
+          if (!needsImageBackfill) {
+            stats.skipped += 1;
+            record.run(jobId, item.externalId, item.title, "skipped", null);
+          } else {
+            // The document body is already current; only fill missing/failed
+            // image assets. This must not change the body, updated_at, or
+            // turn an image download failure into a document error.
+            stats.skipped += 1;
+            record.run(jobId, item.externalId, item.title, "skipped", null);
+            try {
+              const loaded = await item.load();
+              if (controller.signal.aborted) throw new Error("同步已取消");
+              const content = (loaded.content ?? "").slice(0, 2_000_000);
+              const result = await applyDocumentImageCache({
+                dataDir: appConfig.dataDir,
+                userId,
+                sourceId,
+                sourceType: source.type,
+                config,
+                documentId: prior.id,
+                content,
+                contentFormat: loaded.contentFormat ?? (item.kind === "file" ? "text" : "markdown"),
+                baseUrl: loaded.url ?? item.url ?? null,
+                images: loaded.images,
+                signal: controller.signal,
+                lookup: options.imageLookup,
+                transport: options.imageTransport,
+                timeoutMs: options.imageTimeoutMs,
+              });
+              accumulateImages(result);
+              setImageCacheMarker(prior.id, prior.metadata, result.complete);
+              if (result.failed || result.limited || result.truncated) {
+                ctx.log(
+                  `图片缓存 ${item.title}：新增 ${result.cached} 张、失败 ${result.failed} 张、达到上限 ${result.limited} 张、超限未处理 ${result.truncated} 张`,
+                );
+              }
+            } catch (error) {
+              if (controller.signal.aborted) throw new Error("同步已取消");
+              imageTotals.backfillErrors += 1;
+              ctx.log(
+                `图片补缓存 ${item.title} 失败：${error instanceof Error ? error.message : String(error)}`,
+              );
+            }
+          }
         } else {
           const loaded = await item.load();
           const content = (loaded.content ?? "").slice(0, 2_000_000);
@@ -261,6 +356,40 @@ export async function runJob(
           if (prior) stats.updated += 1;
           else stats.created += 1;
           record.run(jobId, item.externalId, title, prior ? "updated" : "created", null);
+          if (imageSettings.enabled) {
+            try {
+              const result = await applyDocumentImageCache({
+                dataDir: appConfig.dataDir,
+                userId,
+                sourceId,
+                sourceType: source.type,
+                config,
+                documentId: docId,
+                content,
+                contentFormat: loaded.contentFormat ?? (item.kind === "file" ? "text" : "markdown"),
+                baseUrl: loaded.url ?? item.url ?? null,
+                images: loaded.images,
+                signal: controller.signal,
+                lookup: options.imageLookup,
+                transport: options.imageTransport,
+                timeoutMs: options.imageTimeoutMs,
+              });
+              accumulateImages(result);
+              setImageCacheMarker(docId, metadata, result.complete);
+              if (result.failed || result.limited || result.truncated) {
+                ctx.log(
+                  `图片缓存 ${title}：新增 ${result.cached} 张、失败 ${result.failed} 张、达到上限 ${result.limited} 张、超限未处理 ${result.truncated} 张`,
+                );
+              }
+            } catch (error) {
+              // Image caching is best-effort and never turns a successful
+              // document upsert into a failed sync item.
+              imageTotals.internalErrors += 1;
+              ctx.log(
+                `图片缓存 ${title} 处理失败：${error instanceof Error ? error.message : String(error)}`,
+              );
+            }
+          }
         }
       } catch (error) {
         stats.errors += 1;
@@ -326,12 +455,13 @@ export async function runJob(
       persist();
     }
 
+    if (controller.signal.aborted) throw new Error("同步已取消");
     if (retryIds) for (const externalId of retryIds) if (!seen.has(externalId)) {
       stats.errors++;
       record.run(jobId, externalId, externalId, "error", "本次扫描未找到该项目，请检查来源或执行完整同步");
     }
     stats.complete = Boolean(summary.complete) && stats.errors === 0;
-    stats.note = summary.note;
+    stats.note = [summary.note, imageSummaryNote()].filter(Boolean).join("；") || undefined;
     stats.durationMs = Date.now() - started;
 
     if (summary.complete && !retryIds) {
@@ -341,6 +471,7 @@ export async function runJob(
       );
       const timestamp = nowIso();
       const cachedToRemove: Array<string | null> = [];
+      const removedDocumentIds: string[] = [];
       const remove = db.transaction(() => {
         for (const [externalId, row] of existing) {
           if (!row.deleted_at && !seen.has(externalId)) {
@@ -349,11 +480,19 @@ export async function runJob(
             stats.deleted += 1;
             record.run(jobId, externalId, externalId, "deleted", null);
             cachedToRemove.push(row.file_path);
+            removedDocumentIds.push(row.id);
           }
         }
       });
       remove();
       for (const filePath of cachedToRemove) await removeCachedAttachment(appConfig.dataDir, userId, sourceId, filePath);
+      for (const removedId of removedDocumentIds) {
+        try {
+          await removeDocumentImages(appConfig.dataDir, userId, sourceId, removedId);
+        } catch (error) {
+          console.warn("[sync] 清理已删除文档的图片缓存失败", error instanceof Error ? error.message : error);
+        }
+      }
     }
 
     persist(true);

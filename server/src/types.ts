@@ -59,6 +59,24 @@ export interface DocumentRow {
   deleted_at: string | null;
 }
 
+export interface DocumentAssetRow {
+  id: string;
+  user_id: string;
+  source_id: string;
+  document_id: string;
+  kind: string;
+  source_url: string;
+  page_index: number | null;
+  file_name: string | null;
+  mime_type: string | null;
+  size: number | null;
+  sha256: string | null;
+  status: string;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface SyncJobRow {
   id: string;
   source_id: string;

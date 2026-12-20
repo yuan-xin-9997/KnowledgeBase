@@ -8,6 +8,25 @@ export interface User {
 
 export type SourceType = "local" | "smb" | "cubox" | "yuque" | "camscanner";
 
+export interface ImageCacheStats {
+  enabled: boolean;
+  cached: number;
+  failed: number;
+  limited: number;
+  bytes: number;
+  maxMb: number;
+}
+
+export interface DocumentAsset {
+  id: string;
+  kind: "content" | "page" | string;
+  sourceUrl: string;
+  pageIndex: number | null;
+  mimeType: string;
+  size: number;
+  url: string;
+}
+
 export interface Source {
   id: string;
   name: string;
@@ -22,6 +41,7 @@ export interface Source {
   config: Record<string, unknown>;
   secretFields: string[];
   docCount: number;
+  imageCache?: ImageCacheStats;
   activeJob: {
     id: string;
     status: string;
@@ -85,6 +105,7 @@ export interface SearchResponse {
 
 export interface DocumentDetail {
   duplicates?: Array<{ id: string; title: string; sourceName: string }>;
+  assets?: DocumentAsset[];
   id: string;
   sourceId: string;
   sourceName: string;

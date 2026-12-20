@@ -100,6 +100,11 @@ export const api = {
         body: JSON.stringify(input),
       }),
     remove: (id: string) => request<{ ok: boolean }>(`/api/sources/${id}`, { method: "DELETE" }),
+    clearImages: (id: string) =>
+      request<{ ok: boolean; removedAssets: number; removedFiles: number; freedBytes: number }>(
+        `/api/sources/${id}/images`,
+        { method: "DELETE" },
+      ),
     test: (input: { type: string; config: Record<string, unknown>; sourceId?: string }) =>
       request<{ ok: boolean; message: string; meta?: Record<string, unknown> }>("/api/sources/test", {
         method: "POST",

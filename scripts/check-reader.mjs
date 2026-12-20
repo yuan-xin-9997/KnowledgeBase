@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { cleanExcerpt, externalUrl, loadSavedViews, savedQuery, storeSavedViews, documentImageUrl, visibleFolders, readPreference, writePreference, folderStateKey, citationLink, documentPathSegments, folderBrowseUrl } from "../web/src/lib/library.ts";
+import { cleanExcerpt, externalUrl, loadSavedViews, savedQuery, storeSavedViews, documentImageUrl, documentImageCandidates, visibleFolders, readPreference, writePreference, folderStateKey, citationLink, documentPathSegments, folderBrowseUrl } from "../web/src/lib/library.ts";
 
 const preview = cleanExcerpt("# 阅读资料\n[mp.weixin.qq.com](https://example.com/" + "x".repeat(500) + ")\n**可读的正文**", "阅读资料");
 assert.equal(preview, "可读的正文");
@@ -38,6 +38,68 @@ assert.equal(documentImageUrl("../图片/a b.png", localDoc), "/api/documents/d1
 assert.equal(documentImageUrl("javascript:alert(1)", localDoc), undefined);
 assert.equal(documentImageUrl("https://cdn.example/image.png", localDoc), "https://cdn.example/image.png");
 assert.equal(documentImageUrl("../image.png", { ...localDoc, sourceType: "cubox", url: "https://example.com/a/page" }), "https://example.com/image.png");
+
+// Reader images prefer an exact cached content asset, then fall back to the resolved original.
+assert.deepEqual(documentImageCandidates("../图片/a b.png", localDoc), ["/api/documents/d1/image?src=" + encodeURIComponent("../图片/a b.png")]);
+assert.deepEqual(documentImageCandidates("https://cdn.example/image.png", localDoc), ["https://cdn.example/image.png"]);
+const cachedImageDoc = {
+  id: "cached", sourceType: "cubox", url: "https://example.com/posts/2026/a",
+  assets: [
+    { kind: "content", sourceUrl: "https://cdn.example/photo.jpg?w=1&amp;h=2", url: "/api/documents/cached/assets/content-1" },
+    { kind: "page", sourceUrl: "https://cdn.example/page.jpg", url: "/api/documents/cached/assets/page-1" },
+    { kind: "content", sourceUrl: "https://example.com/posts/gallery/a b.png", url: "/api/documents/cached/assets/content-2" },
+    { kind: "content", sourceUrl: "https://example.com/a.png", url: "/api/documents/cached/assets/content-3" },
+  ],
+};
+assert.deepEqual(documentImageCandidates("https://cdn.example/photo.jpg?w=1&amp;h=2#view", cachedImageDoc), [
+  "/api/documents/cached/assets/content-1", "https://cdn.example/photo.jpg?w=1&amp;h=2#view",
+]);
+assert.deepEqual(documentImageCandidates("//cdn.example/photo.jpg?w=1&h=2", cachedImageDoc), [
+  "/api/documents/cached/assets/content-1", "https://cdn.example/photo.jpg?w=1&h=2",
+]);
+assert.deepEqual(documentImageCandidates("../gallery/a%20b.png", cachedImageDoc), [
+  "/api/documents/cached/assets/content-2", "https://example.com/posts/gallery/a%20b.png",
+]);
+assert.deepEqual(documentImageCandidates("https://cdn.example/photo.jpg?w=1&#x26;h=2", cachedImageDoc), [
+  "/api/documents/cached/assets/content-1", "https://cdn.example/photo.jpg?w=1&#x26;h=2",
+]);
+assert.deepEqual(documentImageCandidates("https://cdn.example/photo.jpg?w=1&h=3", cachedImageDoc), ["https://cdn.example/photo.jpg?w=1&h=3"]);
+assert.deepEqual(documentImageCandidates("https://example.com/a.png", cachedImageDoc), [
+  "/api/documents/cached/assets/content-3", "https://example.com/a.png",
+]);
+// Page scans and unmatched, data:, direct API, and asset-less sources never cross-match content assets.
+assert.deepEqual(documentImageCandidates("https://cdn.example/page.jpg", cachedImageDoc), ["https://cdn.example/page.jpg"]);
+assert.deepEqual(documentImageCandidates("https://cdn.example/unmatched.jpg", cachedImageDoc), ["https://cdn.example/unmatched.jpg"]);
+assert.deepEqual(documentImageCandidates("data:image/png;base64,AAAA", cachedImageDoc), ["data:image/png;base64,AAAA"]);
+assert.deepEqual(documentImageCandidates("/api/documents/cached/assets/content-1", cachedImageDoc), ["/api/documents/cached/assets/content-1"]);
+assert.deepEqual(documentImageCandidates("https://cdn.example/photo.jpg", { ...cachedImageDoc, assets: [] }), ["https://cdn.example/photo.jpg"]);
+assert.deepEqual(documentImageCandidates("https://cdn.example/photo.jpg", { id: "cached", sourceType: "cubox", url: "https://example.com/posts/2026/a" }), ["https://cdn.example/photo.jpg"]);
+assert.deepEqual(documentImageCandidates("javascript:alert(1)", cachedImageDoc), []);
+assert.deepEqual(documentImageCandidates(undefined, cachedImageDoc), []);
+
+const readerImage = fs.readFileSync(new URL("../web/src/components/library/ReaderImage.tsx", import.meta.url), "utf8");
+assert.match(readerImage, /documentImageCandidates\(/);
+assert.match(readerImage, /safeIndex < candidates\.length - 1/);
+assert.match(readerImage, /setCandidateIndex\(safeIndex \+ 1\)/);
+assert.match(readerImage, /referrerPolicy="no-referrer"/);
+assert.match(readerImage, /setAttempt\(/);
+assert.match(readerImage, /retry=/);
+assert.match(readerImage, /data-cached-asset/);
+assert.match(readerImage, /onError=\{handleImageError\}/);
+const readerGallery = fs.readFileSync(new URL("../web/src/components/library/ReaderGallery.tsx", import.meta.url), "utf8");
+assert.match(readerGallery, /asset\.kind === "page"/);
+assert.match(readerGallery, /\.sort\(\(left, right\) => \(left\.pageIndex/);
+assert.match(readerGallery, /<ReaderImage src=\{asset\.url\}/);
+assert.match(readerGallery, /aria-label="扫描原图画廊"/);
+assert.match(readerGallery, /已离线缓存 \{pages\.length\} 页/);
+assert.match(readerGallery, /第 \{page\} 页/);
+const readingBody = fs.readFileSync(new URL("../web/src/components/library/ReadingBody.tsx", import.meta.url), "utf8");
+assert.match(readingBody, /<ReaderGallery document=\{document\} \/>/);
+const styles = fs.readFileSync(new URL("../web/src/styles.css", import.meta.url), "utf8");
+assert.match(styles, /\.reader-gallery-grid\s*\{/);
+assert.match(styles, /\.reader-gallery-item figcaption\s*\{/);
+assert.match(styles, /@media[\s\S]*?\.reader-gallery-grid \{ grid-template-columns: 1fr; \}/);
+console.log("Reader image checks passed: cached assets first, safe remote fallback, offline gallery.");
 assert.equal(savedQuery(new URLSearchParams("sourceId=s&folder=a%2Fb")), "sourceId=s&folder=a%2Fb");
 assert.deepEqual(documentPathSegments("资料\\金融/2026//年度.pdf"), ["资料", "金融", "2026", "年度.pdf"]);
 assert.deepEqual(documentPathSegments(null), []);

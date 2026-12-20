@@ -395,6 +395,20 @@ export function extractCamScannerPageText(payload: unknown): string {
   return fragments.join("\n").trim();
 }
 
+function camscannerPageId(entry: JsonObject): string {
+  for (const raw of [entry.page_id, entry.pageId, entry.id, entry.file_name]) {
+    if (typeof raw === "number" && Number.isFinite(raw)) return String(Math.trunc(raw));
+    if (typeof raw === "string") {
+      let value = raw.trim();
+      if (!value) continue;
+      value = value.split(/[\\/]/).pop() ?? "";
+      value = value.replace(/\.(?:jpe?g|jpage|png)$/i, "");
+      if (value) return value.slice(0, 300);
+    }
+  }
+  return "";
+}
+
 async function loadDocumentContent(
   config: CamScannerConfig,
   id: string,
@@ -419,6 +433,24 @@ async function loadDocumentContent(
   // The real API answers with `data: {}` when a document has no cached OCR.
   // Keep the document and its title instead of failing the whole sync.
   const pages: unknown[] = Array.isArray(rawPages) ? rawPages : [];
+  const imageBase = config.international ? INTERNATIONAL_API : DOMESTIC_API;
+  const images: NonNullable<LoadedContent["images"]> = [];
+  const seenPageIds = new Set<string>();
+  for (const [index, entry] of pages.entries()) {
+    if (!isRecord(entry)) continue;
+    const pageId = camscannerPageId(entry);
+    if (!pageId || seenPageIds.has(pageId)) continue;
+    seenPageIds.add(pageId);
+    images.push({
+      kind: "page",
+      key: `camscanner:page:${pageId}`,
+      pageIndex: index + 1,
+      getRequest: () => {
+        const query = new URLSearchParams({ token: config.token, file_name: `${pageId}.jpg` });
+        return { url: `${imageBase}/download_file?${query.toString()}` };
+      },
+    });
+  }
 
   const blocks: string[] = [];
   let pageCount = 0;
@@ -451,6 +483,7 @@ async function loadDocumentContent(
       ocrPageTotal: pages.length,
       ...(invalidPages ? { ocrInvalidPageCount: invalidPages } : {}),
     },
+    ...(images.length ? { images } : {}),
   };
 }
 

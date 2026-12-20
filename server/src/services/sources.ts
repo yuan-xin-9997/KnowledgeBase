@@ -5,6 +5,7 @@ import { attachmentCacheDirectory } from "../connectors/smb-cache.js";
 import { db, newId, nowIso } from "../db.js";
 import { decryptJson, encryptJson } from "../crypto.js";
 import { getConnector, loadConnectors } from "../connectors/index.js";
+import { imageCacheStats, type ImageCacheStats } from "./image-cache.js";
 import { badRequest, HttpError, notFound } from "../util.js";
 
 const SECRET_KEY_RE = /(password|token|secret|apikey|api_key|apilink)/i;
@@ -23,6 +24,7 @@ export interface PublicSource {
   config: Record<string, unknown>;
   secretFields: string[];
   docCount: number;
+  imageCache: ImageCacheStats;
   activeJob: {
     id: string;
     status: string;
@@ -89,7 +91,8 @@ export function sourceConfig(row: SourceRow): Record<string, unknown> {
 }
 
 export function publicSource(row: SourceRow): PublicSource {
-  const { config, secretFields } = sanitizeConfig(sourceConfig(row));
+  const rawConfig = sourceConfig(row);
+  const { config, secretFields } = sanitizeConfig(rawConfig);
   const docCount = (
     db
       .prepare(
@@ -120,6 +123,7 @@ export function publicSource(row: SourceRow): PublicSource {
     config,
     secretFields,
     docCount,
+    imageCache: imageCacheStats(row.id, row.type, rawConfig),
     activeJob: job
       ? {
           id: job.id,

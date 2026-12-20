@@ -49,8 +49,70 @@ export function storeSavedViews(userId: string, views: SavedView[]): void {
   window.dispatchEvent(new Event("kb:views-changed"));
 }
 
+const DOCUMENT_ASSET_URL_RE = /^\/api\/documents\/[^/?#]+\/assets\/[^/?#]+(?:\?[^#]*)?$/;
+
+function decodeImageReference(value: string): string {
+  return value
+    .trim()
+    .replace(/&amp;/gi, "&")
+    .replace(/&#0*38;|&#x0*26;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0*39;|&apos;/gi, "'");
+}
+
+function imageMatchKeys(value: string, baseUrl: string | null): Set<string> {
+  const keys = new Set<string>();
+  const add = (candidate: string) => {
+    if (!candidate) return;
+    keys.add(candidate);
+    try { keys.add(decodeURI(candidate)); } catch { /* malformed escapes are compared as-is */ }
+    try { keys.add(decodeURIComponent(candidate)); } catch { /* malformed escapes are compared as-is */ }
+  };
+  const raw = decodeImageReference(value).replace(/\\/g, "");
+  if (!raw) return keys;
+  add(raw.split("#")[0]);
+  const absolute = /^\/\//.test(raw) ? "https:" + raw : raw;
+  try {
+    const url = new URL(absolute, baseUrl || undefined);
+    if (url.protocol === "http:" || url.protocol === "https:") {
+      url.hash = "";
+      add(url.href);
+      try { add(decodeURIComponent(url.href)); } catch { /* malformed escapes are compared as-is */ }
+    }
+  } catch { /* relative references require a base URL */ }
+  return keys;
+}
+
+/**
+ * Resolves the candidate chain for one body image: the cached local asset is
+ * tried first (same origin, works offline), followed by the remote original
+ * so a missing or failed cache entry falls back transparently. Without cached
+ * assets this is exactly [documentImageUrl(src, doc)].
+ */
+export function documentImageCandidates(
+  src: string | undefined,
+  doc: { id: string; sourceType: string; url: string | null; assets?: Array<{ kind: string; sourceUrl?: string; url?: string }> },
+): string[] {
+  const direct = documentImageUrl(src, doc);
+  if (!direct || !src) return direct ? [direct] : [];
+  if (/^data:/i.test(direct)) return [direct];
+  const assets = doc.assets;
+  if (!assets?.length) return [direct];
+  const sourceKeys = imageMatchKeys(src, doc.url);
+  const cached = assets.find((asset) => {
+    if (asset.kind !== "content" || !asset.sourceUrl || !asset.url) return false;
+    const assetKeys = imageMatchKeys(asset.sourceUrl, doc.url);
+    for (const key of sourceKeys) if (assetKeys.has(key)) return true;
+    return false;
+  });
+  return cached?.url && cached.url !== direct ? [cached.url, direct] : [direct];
+}
+
 export function documentImageUrl(src: string | undefined, doc: { id: string; sourceType: string; url: string | null }): string | undefined {
   if (!src) return undefined;
+  if (DOCUMENT_ASSET_URL_RE.test(src.trim())) return src.trim();
   if (/^https?:\/\//i.test(src)) return src;
   if (/^\/\//.test(src)) return "https:" + src;
   if (/^data:image\/(png|jpeg|gif|webp);base64,/i.test(src)) return src;

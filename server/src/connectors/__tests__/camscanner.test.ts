@@ -171,6 +171,53 @@ it("syncs CamScanner documents, folders and OCR text without exposing the token"
   expect(JSON.stringify(result)).not.toContain(token);
 });
 
+it("exposes every scanned page, including pages without OCR, as a lazy original-image candidate", async () => {
+  const token = "camscanner-page-secret";
+  const fetchMock = vi.fn(async (url: string) => {
+    const request = new URL(url);
+    if (request.pathname.endsWith("/query_doc_list")) {
+      return json({ error_code: 0, data: { doc_list: [{ file_name: "scans", title: "票据扫描" }] } });
+    }
+    if (request.pathname.endsWith("/query_doc_count")) return json({ ret: 0, data: { count: 1 } });
+    if (request.pathname.endsWith("/query_dir/v2")) return json({ error_code: 0, dirs: [] });
+    if (request.pathname.endsWith("/query_capy_ocr_list")) {
+      return json({
+        error_code: 0,
+        data: {
+          ocr_list: [
+            { page_id: "page-1", ocr: JSON.stringify({ markdown: "第一页 OCR" }) },
+            { page_id: "page-2", file_name: "page-2.jpg", ocr: JSON.stringify({ markdown: "第二页 OCR" }) },
+            { page_id: "page-3" },
+          ],
+        },
+      });
+    }
+    if (request.pathname.endsWith("/download_file")) throw new Error("loading content must not download page images");
+    throw new Error(`unexpected request: ${request.pathname}`);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  const result = await collect(camscanner, { token });
+  expect(result.summary).toMatchObject({ complete: true, scanned: 1 });
+  const loaded = result.items[0].loaded;
+  expect(loaded.content).toContain("第一页 OCR");
+  expect(loaded.content).toContain("第二页 OCR");
+  expect(loaded.images?.map((image) => ({
+    kind: image.kind,
+    key: image.key,
+    pageIndex: image.pageIndex,
+    url: image.getRequest?.().url,
+  }))).toEqual([
+    { kind: "page", key: "camscanner:page:page-1", pageIndex: 1, url: `https://cs8.intsig.net/sync/download_file?token=${token}&file_name=page-1.jpg` },
+    { kind: "page", key: "camscanner:page:page-2", pageIndex: 2, url: `https://cs8.intsig.net/sync/download_file?token=${token}&file_name=page-2.jpg` },
+    { kind: "page", key: "camscanner:page:page-3", pageIndex: 3, url: `https://cs8.intsig.net/sync/download_file?token=${token}&file_name=page-3.jpg` },
+  ]);
+  expect(fetchMock.mock.calls.some(([url]) => String(url).includes("download_file"))).toBe(false);
+  const storedShape = JSON.stringify({ items: result.items.map(({ item, loaded: content }) => ({ item, metadata: content.metadata })), summary: result.summary });
+  expect(storedShape).not.toContain(token);
+  expect(JSON.stringify(result.items[0].item)).not.toContain(token);
+});
+
 it("keeps PDF metadata when the original download fails, without leaking the token", async () => {
   const token = "pdf-failure-secret";
   vi.stubGlobal(

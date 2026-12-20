@@ -29,6 +29,22 @@ export interface LoadedContent {
   sourceUpdatedAt?: string | null;
   tags?: string[];
   metadata?: Record<string, unknown>;
+  /**
+   * Image candidates discovered while loading the body. Download URLs are
+   * resolved lazily and kept out of serialized metadata so credentials never
+   * reach the database, logs, or the API response.
+   */
+  images?: LoadedImageCandidate[];
+}
+
+export interface LoadedImageCandidate {
+  kind: "content" | "page";
+  /** Stable, credential-free identity (normalized remote URL or page key). */
+  key: string;
+  /** Original page position (1-based) for scanned pages. */
+  pageIndex?: number;
+  /** Returns the in-memory download request, which may contain a source token. */
+  getRequest?: () => { url: string };
 }
 
 export interface ScanItem {
@@ -97,6 +113,8 @@ export interface SourceConfigMap {
     includeArchived?: boolean;
     fetchDetails?: boolean;
     sinceDays?: number;
+    cacheImages?: boolean;
+    imageCacheMaxMb?: number;
   };
   yuque: {
     token: string;
@@ -109,5 +127,7 @@ export interface SourceConfigMap {
     token: string;
     international?: boolean;
     maxDocs?: number;
+    cacheImages?: boolean;
+    imageCacheMaxMb?: number;
   };
 }
