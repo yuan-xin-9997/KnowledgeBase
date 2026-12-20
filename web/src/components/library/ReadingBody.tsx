@@ -5,13 +5,18 @@ import type { Plugin } from "unified";
 import type { DocumentDetail } from "../../lib/types";
 import { useAuth } from "../../context/AuthContext";
 import { readPreference, writePreference } from "../../lib/library";
-import { documentOutline, passageOffset } from "../../lib/reading";
+import { documentOutline, passageOffset, sameDocumentTitle } from "../../lib/reading";
 import ReaderImage from "./ReaderImage";
 import ReaderGallery from "./ReaderGallery";
 import Highlight from "./Highlight";
 
-interface MdNode { type: string; value?: string; children?: MdNode[]; position?: { start: { offset?: number } }; data?: { hName?: string; hProperties?: Record<string, unknown> } }
-function readerPlugin(terms: string[]): Plugin {
+interface MdNode { type: string; value?: string; alt?: string; depth?: number; children?: MdNode[]; position?: { start: { offset?: number } }; data?: { hName?: string; hProperties?: Record<string, unknown> } }
+function markdownText(node: MdNode): string {
+  if (["text", "inlineCode", "html"].includes(node.type)) return node.value || "";
+  if (node.type === "image") return node.alt || "";
+  return node.children?.map(markdownText).join("") || "";
+}
+export function readerPlugin(terms: string[], documentTitle = ""): Plugin {
   const pattern = terms.length ? new RegExp("(" + terms.map(term => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "gi") : null;
   const visit = (node: MdNode) => {
     if (["paragraph", "heading", "listItem", "code"].includes(node.type)) node.data = { ...node.data, hProperties: { ...node.data?.hProperties, "data-offset": node.position?.start.offset || 0 } };
@@ -21,7 +26,18 @@ function readerPlugin(terms: string[]): Plugin {
       visit(child); return [child];
     });
   };
-  return () => tree => visit(tree as unknown as MdNode);
+  return () => tree => {
+    const root = tree as unknown as MdNode;
+    const first = root.children?.find(child => child.type !== "definition" && child.type !== "footnoteDefinition");
+    // Yuque exports commonly repeat the document title as the first H1. The
+    // reader header already provides that title; remove only that duplicate,
+    // rather than rewriting the source (offsets and search highlighting stay
+    // aligned with the original content).
+    if (first?.type === "heading" && first.depth === 1 && sameDocumentTitle(markdownText(first), documentTitle)) {
+      root.children = root.children?.filter(child => child !== first);
+    }
+    visit(root);
+  };
 }
 
 export default function ReadingBody({ document, query = "", passage = "", scrollRoot }: {
@@ -38,12 +54,12 @@ export default function ReadingBody({ document, query = "", passage = "", scroll
   const body = useRef<HTMLDivElement>(null);
   const content = document.content || "";
   const terms = useMemo(() => [...new Set(query.match(/[\p{L}\p{N}_-]+/gu) || [])].slice(0, 12), [query]);
-  const plugin = useMemo(() => readerPlugin(terms), [terms]);
+  const plugin = useMemo(() => readerPlugin(terms, document.title), [terms, document.title]);
   const markdownComponents = useMemo<Components>(() => ({
     a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
     img: ({ src, alt }) => <ReaderImage src={src} alt={alt} document={document} />,
   }), [document]);
-  const outline = useMemo(() => document.contentFormat === "markdown" ? documentOutline(content) : [], [content, document.contentFormat]);
+  const outline = useMemo(() => document.contentFormat === "markdown" ? documentOutline(content, document.title) : [], [content, document.contentFormat, document.title]);
   const offset = passageOffset(content, passage);
   const requestJump = (value: number) => { setLimit(previous => Math.max(previous, Math.min(content.length, value + 60000))); setJump(value); };
   useEffect(() => {

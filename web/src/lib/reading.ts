@@ -1,5 +1,15 @@
 export interface OutlineEntry { offset: number; level: number; title: string }
-export function documentOutline(content: string): OutlineEntry[] {
+
+function normalizedTitle(value: string): string {
+  return value.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+export function sameDocumentTitle(left: string, right: string): boolean {
+  const value = normalizedTitle(left);
+  return value.length > 0 && value === normalizedTitle(right);
+}
+
+export function documentOutline(content: string, documentTitle = ""): OutlineEntry[] {
   const entries: OutlineEntry[] = [];
   let offset = 0; let fence = "";
   for (const line of content.split("\n")) {
@@ -11,6 +21,10 @@ export function documentOutline(content: string): OutlineEntry[] {
     }
     offset += line.length + 1;
   }
+  // Many Markdown exports (including Yuque) repeat the document title as their
+  // first H1. The reader already shows that title, so do not offer it twice in
+  // the outline. The body content itself is left untouched to preserve offsets.
+  if (documentTitle && entries[0]?.level === 1 && sameDocumentTitle(entries[0].title, documentTitle)) entries.shift();
   return entries;
 }
 export function passageOffset(content: string, passage: string): number {

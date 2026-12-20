@@ -134,6 +134,16 @@ assert.match(dialogTools, /\.image-dialog-tools button\s*\{[^}]*cursor:\s*pointe
 assert.match(dialogTools, /\.image-dialog-tools button:hover:not\(:disabled\)/);
 assert.match(styles, /\.image-dialog-viewport\.is-pannable\s*\{[^}]*cursor:\s*grab/);
 assert.match(styles, /\.image-dialog-viewport\.is-dragging\s*\{[^}]*cursor:\s*grabbing/);
+// Tailwind's reset removes list markers. Markdown lists must explicitly bring
+// them back, with enough voice for ordered steps and tidy nested/task lists.
+assert.match(styles, /\.prose-kb ul\s*\{\s*list-style-type:\s*disc;\s*\}/);
+assert.match(styles, /\.prose-kb ol\s*\{\s*list-style-type:\s*decimal;\s*\}/);
+assert.match(styles, /\.prose-kb li\.task-list-item\s*\{\s*list-style-type:\s*none;\s*\}/);
+assert.match(styles, /\.reader-content li::marker\s*\{[^}]*color:\s*#405ab0/);
+assert.match(styles, /\.reader-content h2\s*\{[^}]*font-size:\s*24px/);
+assert.match(styles, /\.reader-content h3\s*\{[^}]*font-size:\s*20px/);
+assert.match(readingBody, /readerPlugin\(terms, document\.title\)/);
+assert.match(readingBody, /documentOutline\(content, document\.title\)/);
 console.log("Reader image checks passed: centered shared viewer, pointer toolbar, drag-to-pan, cached assets first, safe remote fallback, offline gallery.");
 assert.equal(savedQuery(new URLSearchParams("sourceId=s&folder=a%2Fb")), "sourceId=s&folder=a%2Fb");
 assert.deepEqual(documentPathSegments("资料\\金融/2026//年度.pdf"), ["资料", "金融", "2026", "年度.pdf"]);
@@ -162,13 +172,36 @@ globalThis.localStorage = { getItem: () => { throw new Error("disabled"); }, set
 assert.deepEqual(readPreference("x", {}), {});
 assert.doesNotThrow(() => writePreference("x", {}));
 delete globalThis.localStorage;
-const { documentOutline, passageOffset } = await import("../web/src/lib/reading.ts");
+const { documentOutline, passageOffset, sameDocumentTitle } = await import("../web/src/lib/reading.ts");
 const markdown = "# 标题\n正文\n```md\n## 代码里的标题\n```\n## 正文小节\n片段定位";
 assert.deepEqual(documentOutline(markdown).map(item => item.title), ["标题", "正文小节"]);
 assert.equal(markdown.slice(documentOutline(markdown)[1].offset).startsWith("## 正文小节"), true);
+assert.deepEqual(documentOutline(markdown, "标题").map(item => item.title), ["正文小节"]);
+assert.deepEqual(documentOutline("# 另一个标题\n## 小节", "标题").map(item => item.title), ["另一个标题", "小节"]);
+assert.deepEqual(documentOutline("## 标题\n正文", "标题").map(item => item.title), ["标题"]);
+assert.equal(sameDocumentTitle("  Markdown   TITLE ", "markdown title"), true);
+assert.equal(sameDocumentTitle("标题", "其他标题"), false);
+assert.equal(sameDocumentTitle("", ""), false);
 assert.equal(passageOffset(markdown, "片段定位"), markdown.indexOf("片段定位"));
 assert.equal(passageOffset(markdown, "不存在"), -1);
 assert.equal(citationLink({ documentId: "d", excerpt: "引用正文" }), "/library?doc=d&passage=" + encodeURIComponent("引用正文"));
+
+// Render the actual Markdown pipeline: a leading H1 matching the reader header
+// disappears, while normal headings, list items and original offsets survive.
+const React = await import("react");
+const { renderToStaticMarkup } = await import("react-dom/server");
+const ReactMarkdown = (await import("react-markdown")).default;
+const remarkGfm = (await import("remark-gfm")).default;
+const { readerPlugin } = await import("../web/src/components/library/ReadingBody.tsx");
+const renderMarkdown = (content, title) => renderToStaticMarkup(
+  React.createElement(ReactMarkdown, { remarkPlugins: [remarkGfm, readerPlugin([], title)] }, content),
+);
+const deduplicated = renderMarkdown("# 标题\n\n## 小节\n\n1. 第一项\n2. 第二项\n", "标题");
+assert.doesNotMatch(deduplicated, /<h1\b/);
+assert.match(deduplicated, /<h2 data-offset="6">小节<\/h2>/);
+assert.equal((deduplicated.match(/<li data-offset=/g) || []).length, 2);
+assert.match(renderMarkdown("# 标题\n\n## 小节", "别的标题"), /<h1 data-offset="0">标题<\/h1>/);
+assert.equal((renderMarkdown("# 标题\n\n## 小节\n\n# 标题", "标题").match(/<h1\b/g) || []).length, 1);
 
 const originalFetch = globalThis.fetch;
 let folderRequest;
