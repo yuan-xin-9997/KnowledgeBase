@@ -141,10 +141,11 @@ npm run dev:web        # 前端 :5173，/api 代理到 36080
 - `excludeGlobs`：逗号分隔，如 `*.tmp,**/cache/**`
 - `maxFileSizeMb`：默认 100
 - `maxFiles`：默认 20000，防止误扫超大目录
+- `pdfPassword`：可选的 PDF 打开密码；仅用于加密 PDF 的正文抽取，加密存储且不回显
 
 ### SMB
 
-填写 `host`、`share`、`username`、`password`，可选 `domain` 与 `basePath`。密码加密存储且不回显；编辑时留空即保持原密码。
+填写 `host`、`share`、`username`、`password`，可选 `domain` 与 `basePath`。密码加密存储且不回显；编辑时留空即保持原密码。若来源中有受打开密码保护的 PDF，可填写 `pdfPassword` 以抽取其正文；该密码同样加密存储且不回显。
 
 采用 SMB 2.0.2 / 2.1 和 NTLMv2，兼容 Node 22+；若 NAS 强制 SMB3 加密，请由管理员预挂载后接入本地目录。原件按用户和来源隔离缓存至 `DATA_DIR/attachments/`，默认每来源最多 1GB，可通过 `maxCacheSizeMb` 调整；达到上限时仍保留正文索引，但原件下载不可用。备份数据目录时需包含这些缓存。
 

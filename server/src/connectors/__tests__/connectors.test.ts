@@ -1,7 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import cubox, { formatCuboxTime } from "../cubox.js";
 import yuque from "../yuque.js";
 import { extractText, htmlToText } from "../extract.js";
+import local, { parseLocalConfig } from "../local.js";
 import { parseSmbConfig } from "../smb.js";
 import type { Connector, SyncContext } from "../types.js";
 
@@ -13,6 +17,25 @@ async function scan(connector: Connector, config: Record<string, unknown>) {
   while (true) { const next = await iterator.next(); if (next.done) return { items, summary: next.value }; items.push({ item: next.value, loaded: await next.value.load() }); }
 }
 const json = (data: unknown) => new Response(JSON.stringify({ code: 200, data }), { headers: { "Content-Type": "application/json" } });
+const encryptedPdfFixture = Buffer.from(
+  [
+    "JVBERi0xLjMKJeLjz9MKMSAwIG9iago8PAovUHJvZHVjZXIgPDJkNjRiOTU2OWY+Cj4+CmVuZG9iagoyIDAgb2JqCjw8Ci9UeXBl",
+    "IC9QYWdlcwovQ291bnQgMQovS2lkcyBbIDQgMCBSIF0KPj4KZW5kb2JqCjMgMCBvYmoKPDwKL1R5cGUgL0NhdGFsb2cKL1BhZ2Vz",
+    "IDIgMCBSCj4+CmVuZG9iago0IDAgb2JqCjw8Ci9UeXBlIC9QYWdlCi9SZXNvdXJjZXMgPDwKL0ZvbnQgPDwKL0YxIDUgMCBSCj4+",
+    "Cj4+Ci9NZWRpYUJveCBbIDAuMCAwLjAgMzAwIDIwMCBdCi9QYXJlbnQgMiAwIFIKL0NvbnRlbnRzIDYgMCBSCj4+CmVuZG9iago1",
+    "IDAgb2JqCjw8Ci9UeXBlIC9Gb250Ci9TdWJ0eXBlIC9UeXBlMQovQmFzZUZvbnQgL0hlbHZldGljYQo+PgplbmRvYmoKNiAwIG9i",
+    "ago8PAovTGVuZ3RoIDYyCj4+CnN0cmVhbQp865IDYsp/Qw3hElHzcEkc8938x3sGhXSVxUXMi7wXvnvP5pkV+gcx8cTob5tDjqxw",
+    "Eftf0UQGe/SpvCsY9gplbmRzdHJlYW0KZW5kb2JqCjcgMCBvYmoKPDwKL1YgMgovUiAzCi9MZW5ndGggMTI4Ci9QIDQyOTQ5Njcy",
+    "OTIKL0ZpbHRlciAvU3RhbmRhcmQKL08gPGQxNTEwMjgwYThmYmMxYjczZDZhMzY5ZWNhNmMwNDI1ZTcyZGRhYmJhODA1ZDYzNTRj",
+    "Y2I3NmJjZDE2MWY0ODE+Ci9VIDwyODViOTRiYmFkMzQ2YjUyMzRiMjE2MGE2M2MyNDg3ZjI4YmY0ZTVlNGU3NThhNDE2NDAwNGU1",
+    "NmZmZmEwMTA4Pgo+PgplbmRvYmoKeHJlZgowIDgKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDE1IDAwMDAwIG4gCjAwMDAw",
+    "MDAwNTkgMDAwMDAgbiAKMDAwMDAwMDExOCAwMDAwMCBuIAowMDAwMDAwMTY3IDAwMDAwIG4gCjAwMDAwMDAyOTkgMDAwMDAgbiAK",
+    "MDAwMDAwMDM2OSAwMDAwMCBuIAowMDAwMDAwNDgxIDAwMDAwIG4gCnRyYWlsZXIKPDwKL1NpemUgOAovUm9vdCAzIDAgUgovSW5m",
+    "byAxIDAgUgovSUQgWyA8NGM4MDE3OGMyNDZjMDU3OThhZWExYjIxOWE1YzhjODQ+IDw0YzgwMTc4YzI0NmMwNTc5OGFlYTFiMjE5",
+    "YTVjOGM4ND4gXQovRW5jcnlwdCA3IDAgUgo+PgpzdGFydHhyZWYKNjk2CiUlRU9GCg==",
+  ].join(""),
+  "base64",
+);
 
 it("loads Cubox正文、高亮、摘要 and marks a capped/time-window scan incomplete", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => url.includes("/detail") ? json({ id: "1", title: "专业收藏", content: "文章正文", annotations: [{ text: "重要段落", note: "重点" }], insight: { summary: "摘要" } }) : json([{ id: "1", title: "专业收藏" }])));
@@ -52,4 +75,54 @@ it("extracts searchable text and preserves local/SMB exclusion options", async (
   expect(htmlToText("<title>T</title><script>secret</script><p>正文</p>").text).toContain("正文");
   expect(htmlToText("<script>secret</script><p>正文</p>").text).not.toContain("secret");
   expect(parseSmbConfig({ host: "nas", share: "files", username: "user", excludeGlobs: "*.tmp,**/cache/**" }).excludeGlobs).toEqual(["*.tmp", "**/cache/**"]);
+});
+
+it("opens encrypted PDFs with the source pdfPassword and explains missing or wrong passwords", async () => {
+  await expect(extractText({ buffer: encryptedPdfFixture, extension: "pdf" })).rejects.toThrow(
+    "PDF 已加密，无法读取正文",
+  );
+  await expect(
+    extractText({ buffer: encryptedPdfFixture, extension: "pdf", pdfPassword: "wrong-password" }),
+  ).rejects.toThrow("PDF 打开密码不正确");
+  const result = await extractText({
+    buffer: encryptedPdfFixture,
+    extension: "pdf",
+    pdfPassword: "test-pdf-password",
+  });
+  expect(result.content).toContain("Password protected test content");
+  expect(result.metadata?.totalPages).toBe(1);
+});
+
+it("reads a source-level PDF password for local and SMB connectors", () => {
+  expect(parseLocalConfig({ path: "/tmp", pdfPassword: "test-pdf-password" }).pdfPassword).toBe(
+    "test-pdf-password",
+  );
+  expect(
+    parseSmbConfig({
+      host: "nas",
+      share: "files",
+      username: "user",
+      pdfPassword: "test-pdf-password",
+    }).pdfPassword,
+  ).toBe("test-pdf-password");
+});
+
+it("passes the configured PDF password through a local file scan", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "kb-pdf-password-"));
+  try {
+    await writeFile(path.join(directory, "protected.pdf"), encryptedPdfFixture);
+    const iterator = local.scan(
+      { path: directory, includeExtensions: ["pdf"], pdfPassword: "test-pdf-password" },
+      ctx,
+    );
+    const next = await iterator.next();
+    expect(next.done).toBe(false);
+    if (next.done) return;
+    expect(next.value.externalId).toBe("protected.pdf");
+    const loaded = await next.value.load();
+    expect(loaded.content).toContain("Password protected test content");
+    expect((await iterator.next()).done).toBe(true);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });

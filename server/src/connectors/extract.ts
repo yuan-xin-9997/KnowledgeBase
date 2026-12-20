@@ -303,6 +303,8 @@ export interface ExtractInput {
   mimeType?: string;
   extension?: string;
   maxChars?: number;
+  /** Password used to open an encrypted PDF; ignored for other formats. */
+  pdfPassword?: string;
 }
 
 export interface ExtractResult {
@@ -589,14 +591,25 @@ function decodeXmlEntities(text: string): string {
   });
 }
 
-async function extractPdf(buffer: Buffer, maxChars: number): Promise<ExtractResult> {
+async function extractPdf(
+  buffer: Buffer,
+  maxChars: number,
+  pdfPassword?: string,
+): Promise<ExtractResult> {
   let pdf: Awaited<ReturnType<typeof getDocumentProxy>>;
   try {
-    pdf = await getDocumentProxy(new Uint8Array(buffer));
+    pdf = await getDocumentProxy(
+      new Uint8Array(buffer),
+      pdfPassword ? { password: pdfPassword } : undefined,
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/password|encrypt/i.test(message)) {
-      throw new Error("PDF 已加密，无法读取正文");
+      throw new Error(
+        pdfPassword
+          ? "PDF 打开密码不正确，无法读取正文"
+          : "PDF 已加密，无法读取正文（请在来源设置中填写「PDF 打开密码」）",
+      );
     }
     throw new Error(`PDF 解析失败：${message}`);
   }
@@ -880,7 +893,7 @@ export async function extractText(input: ExtractInput): Promise<ExtractResult> {
 
   switch (extension) {
     case "pdf": {
-      const result = await extractPdf(buffer, maxChars);
+      const result = await extractPdf(buffer, maxChars, input.pdfPassword);
       return withTitle(result);
     }
     case "docx": {

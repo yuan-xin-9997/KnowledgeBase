@@ -10,6 +10,7 @@ const fileFields: ConfigField[] = [
   { key: "excludeGlobs", label: "排除路径 / 文件名", kind: "list", placeholder: "*.tmp, **/cache/**" },
   { key: "maxFiles", label: "单次文件上限", kind: "number", initial: 20000, min: 1, max: 500000 },
   { key: "maxFileSizeMb", label: "正文抽取大小上限（MB）", kind: "number", initial: 100, min: 1, max: 2048 },
+  { key: "pdfPassword", label: "PDF 打开密码（可选）", kind: "password", placeholder: "仅填写受密码保护的 PDF 的打开密码" },
 ];
 const fields: Record<SourceType, ConfigField[]> = {
   local: [{ key: "path", label: "服务器目录 / UNC 路径", required: true, placeholder: "例如 /mnt/nas/专业资料 或 \\\\nas\\share\\资料" }, ...fileFields],

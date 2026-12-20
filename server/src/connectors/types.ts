@@ -90,6 +90,7 @@ export interface SourceConfigMap {
     maxFileSizeMb?: number;
     maxFiles?: number;
     followSymlinks?: boolean;
+    pdfPassword?: string;
   };
   smb: {
     host: string;
@@ -102,6 +103,7 @@ export interface SourceConfigMap {
     excludeGlobs?: string[];
     maxFileSizeMb?: number;
     maxFiles?: number;
+    pdfPassword?: string;
   };
   cubox: {
     apiLink?: string;

@@ -280,9 +280,11 @@ describe("multi-user API boundaries", () => {
   });
 
   it("does not return any portion of source credentials", async () => {
-    const { sanitizeConfig } = await import("../sources.js");
-    const result = sanitizeConfig({ apiLink: "https://cubox.pro/c/api/save/secret-token", token: "secret-token", password: "password", host: "nas" });
-    expect(result.config).toEqual({ apiLink: "••••••••", token: "••••••••", password: "••••••••", host: "nas" });
+    const { sanitizeConfig, mergeConfig } = await import("../sources.js");
+    const result = sanitizeConfig({ apiLink: "https://cubox.pro/c/api/save/secret-token", token: "secret-token", password: "password", pdfPassword: "pdf-secret", host: "nas" });
+    expect(result.config).toEqual({ apiLink: "••••••••", token: "••••••••", password: "••••••••", pdfPassword: "••••••••", host: "nas" });
+    expect(result.secretFields).toContain("pdfPassword");
+    expect(mergeConfig({ pdfPassword: "pdf-secret", host: "nas" }, { pdfPassword: "", host: "nas2" })).toEqual({ pdfPassword: "pdf-secret", host: "nas2" });
   });
 
   it("honors title, body, attachment and complete-day filters", async () => {

@@ -39,6 +39,7 @@ export interface LocalConfig {
   maxFileSizeMb: number;
   maxFiles: number;
   followSymlinks: boolean;
+  pdfPassword: string;
 }
 
 function readStringList(value: unknown): string[] {
@@ -82,6 +83,7 @@ export function parseLocalConfig(config: Record<string, unknown>): LocalConfig {
     maxFileSizeMb: numberOption(config.maxFileSizeMb, 100, 1, 2048),
     maxFiles: Math.floor(numberOption(config.maxFiles, 20_000, 1, 500_000)),
     followSymlinks: config.followSymlinks === true || config.followSymlinks === "true",
+    pdfPassword: typeof config.pdfPassword === "string" ? config.pdfPassword : "",
   };
 }
 
@@ -331,6 +333,7 @@ function buildItem(file: RawFile, state: ScanState): ScanItem {
       mimeType,
       extension,
       maxChars: DEFAULT_MAX_CHARS,
+      pdfPassword: state.config.pdfPassword,
     });
     return {
       title: title || extracted.title,

@@ -90,6 +90,7 @@ export interface SmbConfig {
   maxFileSizeMb: number;
   maxFiles: number;
   maxCacheSizeMb: number;
+  pdfPassword: string;
 }
 
 interface SmbEntry {
@@ -134,6 +135,7 @@ export function parseSmbConfig(config: Record<string, unknown>): SmbConfig {
     maxFileSizeMb: numberOption(config.maxFileSizeMb, 100, 1, 2048),
     maxFiles: Math.floor(numberOption(config.maxFiles, 20_000, 1, 500_000)),
     maxCacheSizeMb: numberOption(config.maxCacheSizeMb, 1024, 1, 102400),
+    pdfPassword: typeof config.pdfPassword === "string" ? config.pdfPassword : "",
   };
 }
 
@@ -401,6 +403,7 @@ function buildItem(
         mimeType,
         extension,
         maxChars: DEFAULT_MAX_CHARS,
+        pdfPassword: config.pdfPassword,
       });
       return {
         title: title || extracted.title,
