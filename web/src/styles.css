@@ -59,6 +59,12 @@ a {
 button {
   font: inherit;
 }
+button:not(:disabled) {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+}
 
 input,
 textarea,
@@ -806,10 +812,32 @@ mark {
 .reader-image-open { cursor: zoom-in; max-width: 100%; padding: 0; }
 .reader-image-error { display: inline-flex; flex-wrap: wrap; gap: 8px; padding: 10px; border: 1px dashed var(--line); font-size: 12px; color: var(--muted); }
 .reader-image-error button { color: var(--accent-strong); }
-.image-dialog { width: min(95vw, 1200px); max-width: 95vw; max-height: 95vh; padding: 0; border: 0; border-radius: 8px; color: var(--ink); background: var(--card); }
+.image-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(95vw, 1200px);
+  max-width: 95vw;
+  max-height: 95vh;
+  /* Tailwind preflight clears the native dialog `margin: auto`, which pins the modal to the top-left. */
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--card);
+  box-shadow: 0 24px 80px rgb(0 0 0 / 35%);
+}
 .image-dialog::backdrop { background: rgb(0 0 0 / 75%); }
-.image-dialog-tools { display: flex; justify-content: center; align-items: center; gap: 16px; padding: 12px; font-size: 13px; }
-.image-dialog-viewport { display: block; max-height: 80vh; overflow: auto; }
+.image-dialog-tools { display: flex; justify-content: center; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.image-dialog-tools button { display: inline-flex; align-items: center; justify-content: center; min-height: 28px; padding: 4px 10px; border-radius: 6px; color: var(--ink); line-height: 1.4; cursor: pointer; transition: background .12s, color .12s; }
+.image-dialog-tools button:hover:not(:disabled) { color: var(--accent-strong); background: var(--accent-soft); }
+.image-dialog-tools button:active:not(:disabled) { background: #dfe7ff; }
+.image-dialog-tools button:disabled { color: var(--muted-2); opacity: .45; cursor: not-allowed; }
+.image-dialog-tools .image-dialog-zoom { min-width: 56px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.image-dialog-tools .image-dialog-zoom:hover:not(:disabled) { color: var(--accent-strong); }
+.image-dialog-tools .image-dialog-close { margin-left: 6px; color: var(--muted); }
+.image-dialog-viewport { display: block; max-height: 80vh; overflow: auto; overscroll-behavior: contain; background: var(--paper-2); }
 .image-dialog-viewport img { display: block; height: auto; margin: auto; }
 .reader-gallery { margin: 0 0 24px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
 .reader-gallery-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
