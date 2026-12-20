@@ -1002,6 +1002,15 @@ export async function applyDocumentImageCache(input: ImageCacheRunInput): Promis
       if (existing?.status === "cached" && existing.file_name) {
         const filePath = resolveCachedAssetPath(input.dataDir, input.userId, input.sourceId, existing.file_name);
         if (filePath && fs.existsSync(filePath)) {
+          // Reusing the bytes must not preserve an obsolete page position when
+          // the source corrects its physical page order.
+          if (existing.page_index !== candidate.pageIndex) {
+            db.prepare("UPDATE document_assets SET page_index = ?, updated_at = ? WHERE id = ?").run(
+              candidate.pageIndex,
+              nowIso(),
+              existing.id,
+            );
+          }
           summary.reused += 1;
           return;
         }

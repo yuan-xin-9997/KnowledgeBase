@@ -283,7 +283,11 @@ export async function runJob(
                 timeoutMs: options.imageTimeoutMs,
               });
               accumulateImages(result);
-              setImageCacheMarker(prior.id, prior.metadata, result.complete);
+              setImageCacheMarker(
+                prior.id,
+                prior.metadata,
+                result.complete && loaded.metadata?.imageCacheIncomplete !== true,
+              );
               if (result.failed || result.limited || result.truncated) {
                 ctx.log(
                   `图片缓存 ${item.title}：新增 ${result.cached} 张、失败 ${result.failed} 张、达到上限 ${result.limited} 张、超限未处理 ${result.truncated} 张`,
@@ -375,7 +379,11 @@ export async function runJob(
                 timeoutMs: options.imageTimeoutMs,
               });
               accumulateImages(result);
-              setImageCacheMarker(docId, metadata, result.complete);
+              setImageCacheMarker(
+                docId,
+                metadata,
+                result.complete && loaded.metadata?.imageCacheIncomplete !== true,
+              );
               if (result.failed || result.limited || result.truncated) {
                 ctx.log(
                   `图片缓存 ${title}：新增 ${result.cached} 张、失败 ${result.failed} 张、达到上限 ${result.limited} 张、超限未处理 ${result.truncated} 张`,

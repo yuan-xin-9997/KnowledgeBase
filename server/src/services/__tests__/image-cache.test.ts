@@ -660,6 +660,47 @@ describe("per-document cache pass, retry and cleanup", () => {
     expect(cache.listCachedDocumentAssets("img-doc-pages-fail")).toEqual([]);
   });
 
+  it("reindexes reused CamScanner page assets when the source corrects the physical page order", async () => {
+    const sourceId = makeSource("camscanner");
+    insertDoc(sourceId, "img-doc-reindex");
+    const token = "reindex-secret-token";
+    const fake = fakeTransport((url) => {
+      const name = url.searchParams.get("file_name");
+      return imageResponse(name === "pageB.jpg" ? PNG : JPEG, name === "pageB.jpg" ? "image/png" : "image/jpeg");
+    });
+    const pageImages = (pages: string[]): LoadedImageCandidate[] =>
+      pages.map((page, index) => ({
+        kind: "page",
+        key: `camscanner:page:${page}`,
+        pageIndex: index + 1,
+        getRequest: () => ({ url: `https://img.test/download_file?token=${token}&file_name=${page}.jpg` }),
+      }));
+    const applyPages = (pages: string[]) =>
+      cache.applyDocumentImageCache(runInput(sourceId, "img-doc-reindex", "", {
+        sourceType: "camscanner",
+        contentFormat: "text",
+        images: pageImages(pages),
+        transport: fake.fn,
+      }));
+
+    expect(await applyPages(["pageA", "pageB"])).toMatchObject({ cached: 2, reused: 0, complete: true });
+    expect(assetsOf("img-doc-reindex").map((row) => [row.source_url, row.page_index])).toEqual([
+      ["camscanner:page:pageA", 1],
+      ["camscanner:page:pageB", 2],
+    ]);
+
+    expect(await applyPages(["pageB", "pageA"])).toMatchObject({ candidates: 2, cached: 0, reused: 2, complete: true });
+    expect(fake.calls).toHaveLength(2);
+    expect(assetsOf("img-doc-reindex").map((row) => [row.source_url, row.page_index, row.status])).toEqual([
+      ["camscanner:page:pageB", 1, "cached"],
+      ["camscanner:page:pageA", 2, "cached"],
+    ]);
+    expect(cache.listCachedDocumentAssets("img-doc-reindex").map((asset) => [asset.sourceUrl, asset.pageIndex])).toEqual([
+      ["camscanner:page:pageB", 1],
+      ["camscanner:page:pageA", 2],
+    ]);
+  });
+
   it("tracks completion markers and clears one source without touching PDF caches or documents", async () => {
     const sourceId = makeSource("cubox");
     insertDoc(sourceId, "img-doc-clear-1", JSON.stringify({ keep: 1, imageCacheComplete: true }));

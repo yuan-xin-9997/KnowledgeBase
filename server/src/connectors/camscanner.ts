@@ -414,14 +414,22 @@ async function loadDocumentContent(
   id: string,
   title: string,
   folderName: string | undefined,
+  docType: string,
   signal: AbortSignal,
 ): Promise<LoadedContent> {
-  const payload = await requestPayload(
-    config,
-    "/query_capy_ocr_list",
-    { token: config.token, doc_id: id, type: 1 },
-    signal,
-  );
+  const [payload, pageInfo] = await Promise.all([
+    requestPayload(
+      config,
+      "/query_capy_ocr_list",
+      { token: config.token, doc_id: id, type: 1 },
+      signal,
+    ),
+    // OCR results are not a page index: documents without OCR can still have
+    // scanned pages, and ocr_list order is not the original page order.
+    docType === "ocr"
+      ? requestPayload(config, "/query_doc_info", { token: config.token, doc_id: id }, signal)
+      : Promise.resolve<JsonObject | null>(null),
+  ]);
   const rawData = payload.data;
   if (rawData !== undefined && rawData !== null && !isRecord(rawData)) {
     throw new Error("扫描全能王 OCR 结果格式无效");
@@ -433,14 +441,43 @@ async function loadDocumentContent(
   // The real API answers with `data: {}` when a document has no cached OCR.
   // Keep the document and its title instead of failing the whole sync.
   const pages: unknown[] = Array.isArray(rawPages) ? rawPages : [];
+
+  let infoPages: unknown[] = [];
+  if (pageInfo) {
+    const rawInfo = pageInfo.data;
+    if (rawInfo !== undefined && rawInfo !== null && !isRecord(rawInfo)) {
+      throw new Error("扫描全能王页面列表格式无效");
+    }
+    const rawInfoPages = isRecord(rawInfo) ? rawInfo.page_list : undefined;
+    if (rawInfoPages !== undefined && rawInfoPages !== null && !Array.isArray(rawInfoPages)) {
+      throw new Error("扫描全能王页面列表格式无效");
+    }
+    infoPages = Array.isArray(rawInfoPages) ? rawInfoPages : [];
+    if (isRecord(rawInfo) && !infoPages.length && rawInfo.first_page_id !== undefined) {
+      infoPages = [{ file_name: rawInfo.first_page_id }];
+    }
+  }
+
+  // The document-info page_list is the authoritative physical page order.
+  // Append any OCR-only pages defensively so a lagging page_list cannot drop
+  // existing OCR text; OCR entries are matched to pages by their page ID.
+  const canonicalPages: Array<{ pageId: string; entry: JsonObject }> = [];
+  const seenCanonical = new Set<string>();
+  let hasPhysicalOrder = false;
+  for (const [list, physical] of [[infoPages, true], [pages, false]] as const) {
+    for (const entry of list) {
+      if (!isRecord(entry)) continue;
+      const pageId = camscannerPageId(entry);
+      if (!pageId || seenCanonical.has(pageId)) continue;
+      seenCanonical.add(pageId);
+      canonicalPages.push({ pageId, entry });
+      if (physical) hasPhysicalOrder = true;
+    }
+  }
+
   const imageBase = config.international ? INTERNATIONAL_API : DOMESTIC_API;
   const images: NonNullable<LoadedContent["images"]> = [];
-  const seenPageIds = new Set<string>();
-  for (const [index, entry] of pages.entries()) {
-    if (!isRecord(entry)) continue;
-    const pageId = camscannerPageId(entry);
-    if (!pageId || seenPageIds.has(pageId)) continue;
-    seenPageIds.add(pageId);
+  for (const [index, { pageId }] of canonicalPages.entries()) {
     images.push({
       kind: "page",
       key: `camscanner:page:${pageId}`,
@@ -455,24 +492,47 @@ async function loadDocumentContent(
   const blocks: string[] = [];
   let pageCount = 0;
   let invalidPages = 0;
-  for (const [index, entry] of pages.entries()) {
+  const appendOcr = (entry: unknown, pageNumber: number) => {
     if (!isRecord(entry) || typeof entry.ocr !== "string") {
       invalidPages += 1;
-      continue;
+      return;
     }
     let parsed: unknown;
     try {
       parsed = JSON.parse(entry.ocr);
     } catch {
       invalidPages += 1;
-      continue;
+      return;
     }
     const text = extractCamScannerPageText(parsed);
-    if (!text) continue;
+    if (!text) return;
     pageCount += 1;
-    blocks.push(`## 第 ${index + 1} 页\n\n${text}`);
+    blocks.push(`## 第 ${pageNumber} 页\n\n${text}`);
+  };
+
+  if (hasPhysicalOrder) {
+    const ocrByPageId = new Map<string, JsonObject>();
+    for (const entry of pages) {
+      if (!isRecord(entry)) continue;
+      const pageId = camscannerPageId(entry);
+      if (pageId && !ocrByPageId.has(pageId)) ocrByPageId.set(pageId, entry);
+    }
+    const usedOcr = new Set<JsonObject>();
+    for (const [index, { pageId }] of canonicalPages.entries()) {
+      const entry = ocrByPageId.get(pageId);
+      if (!entry || usedOcr.has(entry)) continue;
+      usedOcr.add(entry);
+      appendOcr(entry, index + 1);
+    }
+    for (const [index, entry] of pages.entries()) {
+      if (isRecord(entry) && usedOcr.has(entry)) continue;
+      appendOcr(entry, index + 1);
+    }
+  } else {
+    for (const [index, entry] of pages.entries()) appendOcr(entry, index + 1);
   }
   const content = blocks.join("\n\n").slice(0, 2_000_000);
+  const pageListUnavailable = docType === "ocr" && !hasPhysicalOrder;
   return {
     title,
     description: folderName ? `${folderName} · 扫描全能王文档` : "扫描全能王文档",
@@ -482,6 +542,9 @@ async function loadDocumentContent(
       ocrPageCount: pageCount,
       ocrPageTotal: pages.length,
       ...(invalidPages ? { ocrInvalidPageCount: invalidPages } : {}),
+      // Without the document-info page list there may be unprocessed original
+      // pages. Leave the completion marker off so a later sync can retry.
+      ...(pageListUnavailable ? { imageCacheIncomplete: true } : {}),
     },
     ...(images.length ? { images } : {}),
   };
@@ -588,7 +651,7 @@ function buildItem(
       relativePath,
       ...(tagIds?.length ? { tagIds } : {}),
     },
-    load: () => loadDocumentContent(config, id, title, folderName, signal),
+    load: () => loadDocumentContent(config, id, title, folderName, type, signal),
   };
 }
 

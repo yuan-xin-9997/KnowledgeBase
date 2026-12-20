@@ -106,6 +106,15 @@ it("syncs CamScanner documents, folders and OCR text without exposing the token"
           data: { ocr_list: ocrPayloads[request.searchParams.get("doc_id") ?? ""] },
         });
       }
+      if (request.pathname.endsWith("/query_doc_info")) {
+        return json({
+          error_code: 0,
+          data:
+            request.searchParams.get("doc_id") === "invoices"
+              ? { page_list: [{ file_name: "p2.jpg" }, { file_name: "p1.jpg" }] }
+              : {},
+        });
+      }
       if (request.pathname.endsWith("/bigfile/download_file")) {
         expect(request.searchParams.get("doc_id")).toBe("annual_pdfx0");
         return new Response(Buffer.from("%PDF-1.7\noriginal-report-bytes"), {
@@ -139,7 +148,16 @@ it("syncs CamScanner documents, folders and OCR text without exposing the token"
   expect(result.items[0].loaded.content).toContain("第一页发票正文");
   expect(result.items[0].loaded.content).toContain("表格内容");
   expect(result.items[0].loaded.content).toContain("金额");
-  expect(result.items[0].loaded.metadata).toMatchObject({ ocrPageCount: 2 });
+  expect(result.items[0].loaded.content.indexOf("表格内容")).toBeLessThan(
+    result.items[0].loaded.content.indexOf("第一页发票正文"),
+  );
+  expect(result.items[0].loaded.content).toContain("## 第 1 页\n\n表格内容");
+  expect(result.items[0].loaded.content).toContain("## 第 2 页\n\n# OCR 标题");
+  expect(result.items[0].loaded.images?.map((image) => image.key)).toEqual([
+    "camscanner:page:p2",
+    "camscanner:page:p1",
+  ]);
+  expect(result.items[0].loaded.metadata).toMatchObject({ ocrPageCount: 2, ocrPageTotal: 2 });
 
   expect(result.items[1].item.url).toBe("https://www.camscanner.com/file/pdfDetail?id=annual_pdfx0");
   expect(result.items[1].item).toMatchObject({
@@ -165,6 +183,10 @@ it("syncs CamScanner documents, folders and OCR text without exposing the token"
   const ocrRequest = requests.find((request) => request.pathname.endsWith("/query_capy_ocr_list"));
   expect(ocrRequest?.searchParams.get("doc_id")).toBe("invoices");
   expect(ocrRequest?.searchParams.get("type")).toBe("1");
+  const infoRequest = requests.find((request) => request.pathname.endsWith("/query_doc_info"));
+  expect(infoRequest?.origin).toBe("https://cs8.intsig.net");
+  expect(infoRequest?.searchParams.get("doc_id")).toBe("invoices");
+  expect(infoRequest?.searchParams.get("token")).toBe(token);
   const pdfRequest = requests.find((request) => request.pathname.endsWith("/bigfile/download_file"));
   expect(pdfRequest?.origin).toBe("https://cs8.intsig.net");
   expect(pdfRequest?.searchParams.get("token")).toBe(token);
@@ -192,6 +214,14 @@ it("exposes every scanned page, including pages without OCR, as a lazy original-
         },
       });
     }
+    if (request.pathname.endsWith("/query_doc_info")) {
+      return json({
+        error_code: 0,
+        data: {
+          page_list: [{ file_name: "page-1.jpg" }, { file_name: "page-2.jpg" }, { file_name: "page-3.jpg" }],
+        },
+      });
+    }
     if (request.pathname.endsWith("/download_file")) throw new Error("loading content must not download page images");
     throw new Error(`unexpected request: ${request.pathname}`);
   });
@@ -213,9 +243,57 @@ it("exposes every scanned page, including pages without OCR, as a lazy original-
     { kind: "page", key: "camscanner:page:page-3", pageIndex: 3, url: `https://cs8.intsig.net/sync/download_file?token=${token}&file_name=page-3.jpg` },
   ]);
   expect(fetchMock.mock.calls.some(([url]) => String(url).includes("download_file"))).toBe(false);
+  expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/query_doc_info"))).toBe(true);
   const storedShape = JSON.stringify({ items: result.items.map(({ item, loaded: content }) => ({ item, metadata: content.metadata })), summary: result.summary });
   expect(storedShape).not.toContain(token);
   expect(JSON.stringify(result.items[0].item)).not.toContain(token);
+});
+
+it("exposes original pages when a scanned document has no OCR results at all", async () => {
+  const token = "camscanner-no-ocr-secret";
+  const fetchMock = vi.fn(async (url: string) => {
+    const request = new URL(url);
+    if (request.pathname.endsWith("/query_doc_list")) {
+      return json({
+        error_code: 0,
+        data: { doc_list: [{ file_name: "no-ocr", title: "无 OCR 的扫描件", page_num: "5" }] },
+      });
+    }
+    if (request.pathname.endsWith("/query_doc_count")) return json({ ret: 0, data: { count: 1 } });
+    if (request.pathname.endsWith("/query_dir/v2")) return json({ error_code: 0, dirs: [] });
+    if (request.pathname.endsWith("/query_capy_ocr_list")) return json({ error_code: 0, data: {} });
+    if (request.pathname.endsWith("/query_doc_info")) {
+      return json({
+        error_code: 0,
+        data: {
+          first_page_id: "page-a",
+          page_list: ["page-a", "page-b", "page-c", "page-d", "page-e"].map((file_name) => ({ file_name })),
+        },
+      });
+    }
+    if (request.pathname.endsWith("/download_file")) throw new Error("loading content must not download page images");
+    throw new Error(`unexpected request: ${request.pathname}`);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  const result = await collect(camscanner, { token });
+  expect(result.summary).toMatchObject({ complete: true, scanned: 1 });
+  const loaded = result.items[0].loaded;
+  expect(loaded.content).toBe("");
+  expect(loaded.metadata).toEqual({ ocrPageCount: 0, ocrPageTotal: 0 });
+  expect(loaded.images?.map((image) => ({
+    kind: image.kind,
+    key: image.key,
+    pageIndex: image.pageIndex,
+  }))).toEqual([
+    { kind: "page", key: "camscanner:page:page-a", pageIndex: 1 },
+    { kind: "page", key: "camscanner:page:page-b", pageIndex: 2 },
+    { kind: "page", key: "camscanner:page:page-c", pageIndex: 3 },
+    { kind: "page", key: "camscanner:page:page-d", pageIndex: 4 },
+    { kind: "page", key: "camscanner:page:page-e", pageIndex: 5 },
+  ]);
+  expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/query_doc_info"))).toBe(true);
+  expect(JSON.stringify(result)).not.toContain(token);
 });
 
 it("keeps PDF metadata when the original download fails, without leaking the token", async () => {
@@ -272,6 +350,7 @@ it("preserves the real directory structure when documents have no dir_id", async
       if (request.pathname.endsWith("/query_doc_count")) return json({ ret: 0, data: { count: 4 } });
       if (request.pathname.endsWith("/query_dir/v2")) return json({ error_code: 0, dirs });
       if (request.pathname.endsWith("/query_capy_ocr_list")) return json({ error_code: 0, data: {} });
+      if (request.pathname.endsWith("/query_doc_info")) return json({ error_code: 0, data: {} });
       throw new Error(`unexpected request: ${request.pathname}`);
     }),
   );
@@ -313,6 +392,7 @@ it("keeps documents when the real API omits cached OCR and accepts string tag ID
           data: request.searchParams.get("doc_id") === "64b7c4f2a1b2c3d4e5f60718" ? {} : { ocr_list: null },
         });
       }
+      if (request.pathname.endsWith("/query_doc_info")) return json({ error_code: 0, data: {} });
       throw new Error(`unexpected request: ${request.pathname}`);
     }),
   );
@@ -325,7 +405,7 @@ it("keeps documents when the real API omits cached OCR and accepts string tag ID
     expect(item.title).toBeTruthy();
     expect(loaded.title).toBe(item.title);
     expect(loaded.content).toBe("");
-    expect(loaded.metadata).toEqual({ ocrPageCount: 0, ocrPageTotal: 0 });
+    expect(loaded.metadata).toEqual({ ocrPageCount: 0, ocrPageTotal: 0, imageCacheIncomplete: true });
   }
 });
 
@@ -396,6 +476,7 @@ it("marks capped and count-mismatched scans incomplete so old documents are pres
       if (request.pathname.endsWith("/query_capy_ocr_list")) {
         return json({ error_code: 0, data: { ocr_list: [] } });
       }
+      if (request.pathname.endsWith("/query_doc_info")) return json({ error_code: 0, data: {} });
       throw new Error("unexpected count request for capped scan");
     }),
   );
@@ -417,6 +498,7 @@ it("marks capped and count-mismatched scans incomplete so old documents are pres
       if (request.pathname.endsWith("/query_capy_ocr_list")) {
         return json({ error_code: 0, data: { ocr_list: [] } });
       }
+      if (request.pathname.endsWith("/query_doc_info")) return json({ error_code: 0, data: {} });
       throw new Error("unexpected request");
     }),
   );
