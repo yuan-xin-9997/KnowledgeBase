@@ -838,6 +838,9 @@ mark {
 .image-dialog-tools .image-dialog-zoom:hover:not(:disabled) { color: var(--accent-strong); }
 .image-dialog-tools .image-dialog-close { margin-left: 6px; color: var(--muted); }
 .image-dialog-viewport { display: block; max-height: 80vh; overflow: auto; overscroll-behavior: contain; background: var(--paper-2); }
+.image-dialog-viewport.is-pannable { cursor: grab; user-select: none; -webkit-user-select: none; }
+.image-dialog-viewport.is-pannable:active { cursor: grabbing; }
+.image-dialog-viewport.is-dragging { cursor: grabbing; }
 .image-dialog-viewport img { display: block; height: auto; margin: auto; }
 .reader-gallery { margin: 0 0 24px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
 .reader-gallery-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 13px; }

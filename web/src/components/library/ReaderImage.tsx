@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { documentImageCandidates } from "../../lib/library";
 import type { DocumentDetail } from "../../lib/types";
@@ -6,6 +7,10 @@ import type { DocumentDetail } from "../../lib/types";
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
 const ZOOM_STEP = 0.25;
+
+function isScrollable(area: HTMLElement) {
+  return area.scrollWidth > area.clientWidth + 1 || area.scrollHeight > area.clientHeight + 1;
+}
 
 export default function ReaderImage({ src, alt, document: doc }: { src?: string; alt?: string; document: DocumentDetail }) {
   const candidates = useMemo(() => documentImageCandidates(src, doc), [src, doc]);
@@ -15,12 +20,65 @@ export default function ReaderImage({ src, alt, document: doc }: { src?: string;
   const [open, setOpen] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [reason, setReason] = useState("");
+  const [pannable, setPannable] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const viewport = useRef<HTMLSpanElement>(null);
+  const drag = useRef<{ pointerId: number; startX: number; startY: number; scrollLeft: number; scrollTop: number } | null>(null);
   const safeIndex = Math.min(candidateIndex, Math.max(0, candidates.length - 1));
   const url = candidates[safeIndex];
   const retryUrl = attempt && url?.startsWith("/api/") ? url + (url.includes("?") ? "&" : "?") + "retry=" + attempt : url;
   useEffect(() => { setCandidateIndex(0); setFailed(false); setAttempt(0); setReason(""); }, [src, doc.id]);
   useEffect(() => { if (open) dialog.current?.showModal(); else dialog.current?.close(); }, [open]);
+  const syncPannable = useCallback(() => {
+    const area = viewport.current;
+    if (area) setPannable(isScrollable(area));
+  }, []);
+  useEffect(() => {
+    if (!open) {
+      setPannable(false);
+      setDragging(false);
+      drag.current = null;
+      return;
+    }
+    syncPannable();
+    window.addEventListener("resize", syncPannable);
+    const area = viewport.current;
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(syncPannable);
+    if (observer && area) {
+      observer.observe(area);
+      const image = area.querySelector("img");
+      if (image) observer.observe(image);
+    }
+    return () => { window.removeEventListener("resize", syncPannable); observer?.disconnect(); };
+  }, [open, zoom, retryUrl, syncPannable]);
+  const startPan = (event: ReactPointerEvent<HTMLSpanElement>) => {
+    const area = viewport.current;
+    if (!area || event.pointerType === "touch" || event.button !== 0 || !isScrollable(area)) return;
+    const bounds = area.getBoundingClientRect();
+    const onVerticalScrollbar = area.scrollHeight > area.clientHeight && event.clientX >= bounds.left + area.clientWidth;
+    const onHorizontalScrollbar = area.scrollWidth > area.clientWidth && event.clientY >= bounds.top + area.clientHeight;
+    if (onVerticalScrollbar || onHorizontalScrollbar) return;
+    event.preventDefault();
+    drag.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, scrollLeft: area.scrollLeft, scrollTop: area.scrollTop };
+    area.setPointerCapture(event.pointerId);
+    setDragging(true);
+  };
+  const movePan = (event: ReactPointerEvent<HTMLSpanElement>) => {
+    const area = viewport.current;
+    const active = drag.current;
+    if (!area || !active || active.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    area.scrollLeft = active.scrollLeft - (event.clientX - active.startX);
+    area.scrollTop = active.scrollTop - (event.clientY - active.startY);
+  };
+  const finishPan = (event: ReactPointerEvent<HTMLSpanElement>) => {
+    const active = drag.current;
+    if (!active || active.pointerId !== event.pointerId) return;
+    drag.current = null;
+    setDragging(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  };
   const diagnose = async (target: string | undefined) => {
     setFailed(true); setReason("图片地址失效、访问受限或格式不受浏览器支持");
     if (target?.startsWith("/api/")) try {
@@ -57,7 +115,16 @@ export default function ReaderImage({ src, alt, document: doc }: { src?: string;
           <button type="button" title="适应窗口" onClick={() => setZoom(1)}>适应窗口</button>
           <button type="button" className="image-dialog-close" autoFocus title="关闭（Esc）" onClick={() => setOpen(false)}>关闭</button>
         </span>
-        {open && url && <span className="image-dialog-viewport"><img key={`dialog-${safeIndex}`} src={retryUrl} alt={alt || ""} referrerPolicy="no-referrer" onError={handleImageError} style={{ width: `${zoom * 100}%`, maxWidth: "none" }} /></span>}
+        {open && url && <span
+          ref={viewport}
+          className={"image-dialog-viewport" + (pannable ? " is-pannable" : "") + (dragging ? " is-dragging" : "")}
+          title={pannable ? "按住拖动查看不同区域" : undefined}
+          onPointerDown={startPan}
+          onPointerMove={movePan}
+          onPointerUp={finishPan}
+          onPointerCancel={finishPan}
+          onLostPointerCapture={finishPan}
+        ><img key={`dialog-${safeIndex}`} src={retryUrl} alt={alt || ""} referrerPolicy="no-referrer" draggable={false} onLoad={syncPannable} onError={handleImageError} style={{ width: `${zoom * 100}%`, maxWidth: "none" }} /></span>}
       </dialog>,
       window.document.body,
     )}
