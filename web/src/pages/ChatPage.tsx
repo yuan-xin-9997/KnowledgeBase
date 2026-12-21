@@ -664,7 +664,7 @@ export default function ChatPage() {
   const showEmptyLoader = (messagesLoading || bootstrapping) && !session;
 
   return (
-    <div className="flex h-[calc(100dvh-50px)] flex-col overflow-hidden bg-[var(--paper)] lg:h-dvh">
+    <div className="chat-shell flex flex-col overflow-hidden bg-[var(--paper)]">
       <div className="flex min-h-0 flex-1">
         <aside className="hidden shrink-0 lg:block">{sessionList}</aside>
 
@@ -672,7 +672,7 @@ export default function ChatPage() {
           <header className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] bg-[var(--card)]/55 px-3 py-2.5 sm:px-4 lg:px-5">
             <button
               onClick={() => setMobilePanel("sessions")}
-              className="btn btn-ghost btn-icon lg:hidden"
+              className="btn btn-ghost btn-icon chat-mobile-menu"
               title="会话列表"
               aria-label="会话列表"
             >
@@ -729,6 +729,7 @@ export default function ChatPage() {
               onClick={toggleScope}
               className="btn btn-ghost btn-sm shrink-0"
               title="设置知识范围"
+              aria-label="设置知识范围"
             >
               <PanelRight size={14} />
               <span className="hidden sm:inline">设置范围</span>
@@ -741,7 +742,7 @@ export default function ChatPage() {
               <span className="min-w-0 flex-1">{bannerError}</span>
               <button
                 onClick={() => setBannerError(null)}
-                className="shrink-0 rounded p-0.5 hover:bg-white/40"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-white/40"
                 aria-label="关闭提示"
               >
                 <X size={13} />
@@ -789,21 +790,12 @@ export default function ChatPage() {
             onClick={() => setMobilePanel("none")}
           />
           <div
-            className={`absolute inset-y-0 w-[300px] max-w-[86vw] bg-[var(--card)] shadow-[var(--shadow-md)] ${
+            className={`chat-mobile-panel absolute inset-y-0 w-[320px] max-w-[88vw] bg-[var(--card)] shadow-[var(--shadow-md)] ${
               mobilePanel === "sessions" ? "left-0" : "right-0"
             }`}
           >
             {mobilePanel === "sessions" ? sessionList : scopePanel}
           </div>
-        </div>
-      )}
-
-      {noProvider && (
-        <div className="border-t border-[var(--line)] bg-[var(--paper-2)] px-4 py-1.5 text-center text-[11px] text-[var(--muted)] lg:hidden">
-          <Link to="/settings" className="text-[var(--accent-strong)] underline">
-            配置模型
-          </Link>{" "}
-          后即可开始对话
         </div>
       )}
     </div>

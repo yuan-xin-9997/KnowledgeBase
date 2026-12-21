@@ -122,10 +122,10 @@ export default function ChatScopePanel({
         {onClose && (
           <button
             onClick={onClose}
-            className="rounded-md p-1.5 text-[var(--muted-2)] transition hover:bg-[var(--paper-2)] hover:text-[var(--ink)]"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--muted-2)] transition hover:bg-[var(--paper-2)] hover:text-[var(--ink)]"
             aria-label="关闭知识范围"
           >
-            <X size={15} />
+            <X size={17} />
           </button>
         )}
       </div>
@@ -159,8 +159,8 @@ export default function ChatScopePanel({
                   }`}
                 />
                 <span className="min-w-0">
-                  <span className="block text-[12.5px] font-medium leading-5">{mode.label}</span>
-                  <span className="block text-[10.5px] leading-4 text-[var(--muted-2)]">
+                  <span className="block text-[13.5px] font-medium leading-5">{mode.label}</span>
+                  <span className="block text-[11.5px] leading-4 text-[var(--muted-2)]">
                     {mode.description}
                   </span>
                 </span>
@@ -197,7 +197,7 @@ export default function ChatScopePanel({
                   return (
                     <label
                       key={source.id}
-                      className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 transition hover:bg-[var(--paper-2)]"
+                      className="flex min-h-[42px] cursor-pointer items-center gap-2 rounded-md px-2 py-2 transition hover:bg-[var(--paper-2)]"
                     >
                       <input
                         type="checkbox"
@@ -205,7 +205,7 @@ export default function ChatScopePanel({
                         checked={checked}
                         onChange={() => toggleSource(source.id)}
                       />
-                      <span className="min-w-0 flex-1 truncate text-[12px]">{source.name}</span>
+                      <span className="min-w-0 flex-1 truncate text-[13px]">{source.name}</span>
                       <span className="shrink-0 text-[10.5px] text-[var(--muted-2)]">
                         {formatNumber(source.docCount)}
                       </span>
@@ -254,10 +254,11 @@ export default function ChatScopePanel({
                       </span>
                       <button
                         onClick={() => removeDocument(id)}
-                        className="shrink-0 rounded p-1 text-[var(--muted-2)] transition hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--muted-2)] transition hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
                         title="移除"
+                        aria-label="移除文档"
                       >
-                        <X size={12} />
+                        <X size={14} />
                       </button>
                     </div>
                   );
@@ -286,7 +287,7 @@ export default function ChatScopePanel({
       </div>
 
       <div className="border-t border-[var(--line)] px-4 py-3">
-        <div className="mb-2 flex items-center justify-between text-[10.5px] text-[var(--muted-2)]">
+        <div className="mb-2 flex items-center justify-between text-[11.5px] text-[var(--muted-2)]">
           <span>{dirty ? "范围已修改，别忘记保存" : "范围已同步"}</span>
           {saving && <Loader2 size={12} className="spin" />}
         </div>

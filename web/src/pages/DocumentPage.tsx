@@ -170,12 +170,12 @@ export default function DocumentPage() {
   const hasPageImages = Boolean(doc.assets?.some((asset) => asset.kind === "page" && asset.url));
 
   return (
-    <div className="px-6 py-7 lg:px-10 lg:py-9">
+    <div className="document-page px-6 py-7 lg:px-10 lg:py-9">
       <div className="mx-auto max-w-[1120px]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
             to="/library"
-            className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--muted)] transition hover:text-[var(--ink)]"
+            className="document-back-link inline-flex items-center gap-1.5 text-[12.5px] text-[var(--muted)] transition hover:text-[var(--ink)]"
           >
             <ArrowLeft size={14} aria-hidden />
             返回知识库

@@ -142,7 +142,7 @@ function CitationCards({ citations }: { citations: Citation[] }) {
           <div className="min-w-0 flex-1">
             <Link
               to={citationLink(citation)}
-              className="block truncate text-[12.5px] font-medium leading-5 hover:text-[var(--accent-strong)]"
+              className="citation-title block truncate text-[12.5px] font-medium leading-5 hover:text-[var(--accent-strong)]"
             >
               {citation.title}
             </Link>
@@ -154,7 +154,7 @@ function CitationCards({ citations }: { citations: Citation[] }) {
               target="_blank"
               rel="noreferrer"
               title="打开原文"
-              className="shrink-0 rounded-md p-1.5 text-[var(--muted-2)] transition hover:bg-[var(--paper-2)] hover:text-[var(--ink)]"
+              className="citation-external shrink-0 rounded-md p-1.5 text-[var(--muted-2)] transition hover:bg-[var(--paper-2)] hover:text-[var(--ink)]"
             >
               <ExternalLink size={13} />
             </a>

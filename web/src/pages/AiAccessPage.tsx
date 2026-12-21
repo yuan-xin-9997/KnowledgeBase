@@ -105,7 +105,7 @@ export default function AiAccessPage() {
   const maxPage = Math.max(1, Math.ceil(total / pageSize));
   const curlExample = useMemo(() => `export KB_TOKEN='从受保护的凭据存储读取'\ncurl '${origin}/api/v1/documents?pageSize=10' \\\n  -H "Authorization: Bearer $KB_TOKEN"`, [origin]);
 
-  return <div>
+  return <div className="ai-access-page">
     <PageHeader eyebrow="Settings · AI Access" title="AI 接入" description="为 AI 和自动化程序创建独立、可撤销、最小权限的访问凭据。" actions={<button className="btn btn-primary btn-sm" onClick={() => setCreating(true)}><Plus size={14} />创建凭据</button>} />
     <div className="px-6 py-7 lg:px-10">
       <div className="mb-6 flex flex-wrap gap-2"><a className="btn btn-ghost btn-sm" href="/settings">AI 模型</a><span className="btn btn-accent btn-sm" aria-current="page">AI 接入</span></div>

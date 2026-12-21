@@ -37,13 +37,13 @@ export default function ChatComposer({
   const canSend = value.trim().length > 0 && !overLimit && !disabled && !streaming;
 
   return (
-    <div className="border-t border-[var(--line)] bg-[var(--paper)]/80 px-3 pb-3 pt-2.5 backdrop-blur sm:px-6">
+    <div className="chat-composer border-t border-[var(--line)] bg-[var(--paper)]/80 px-3 pb-3 pt-2.5 backdrop-blur sm:px-6">
       <div className="mx-auto w-full max-w-3xl">
         {noProvider && (
           <div className="mb-2 flex items-center gap-2 rounded-lg border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-3 py-2 text-[11.5px] text-[var(--accent-strong)]">
             <AlertCircle size={13} className="shrink-0" />
             <span className="flex-1 leading-5">还没有配置模型，无法开始对话。</span>
-            <Link to="/settings" className="shrink-0 font-medium underline">
+            <Link to="/settings" className="chat-config-link shrink-0 font-medium underline">
               配置模型
             </Link>
           </div>
@@ -66,8 +66,9 @@ export default function ChatComposer({
               }
             }}
             rows={1}
+            enterKeyHint="send"
             placeholder={noProvider ? "配置模型后即可提问…" : "向你的知识库提问…"}
-            className="max-h-[200px] min-h-[42px] flex-1 resize-none bg-transparent px-1.5 py-2 text-[14px] leading-6 text-[var(--ink)] outline-none placeholder:text-[var(--muted-2)]"
+            className="max-h-[200px] min-h-[44px] flex-1 resize-none bg-transparent px-1.5 py-2 text-[14px] leading-6 text-[var(--ink)] outline-none placeholder:text-[var(--muted-2)]"
           />
           {streaming ? (
             <button
@@ -91,7 +92,7 @@ export default function ChatComposer({
         </div>
 
         <div className="mt-1.5 flex items-center justify-between gap-3 px-1 text-[10.5px] text-[var(--muted-2)]">
-          <span className="flex items-center gap-1">
+          <span className="hidden items-center gap-1 sm:flex">
             <CornerDownLeft size={10} />
             Enter 发送 · Shift + Enter 换行
           </span>

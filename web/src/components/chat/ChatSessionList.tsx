@@ -84,10 +84,10 @@ export default function ChatSessionList({
           {onClose && (
             <button
               onClick={onClose}
-              className="rounded-md p-1.5 text-[var(--muted-2)] transition hover:bg-[var(--paper-2)] hover:text-[var(--ink)] lg:hidden"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--muted-2)] transition hover:bg-[var(--paper-2)] hover:text-[var(--ink)] lg:hidden"
               aria-label="关闭会话列表"
             >
-              <X size={15} />
+              <X size={17} />
             </button>
           )}
         </div>
@@ -132,24 +132,26 @@ export default function ChatSessionList({
                         }}
                         onBlur={() => void commitRename(session)}
                         maxLength={120}
-                        className="input h-8 flex-1 px-2 py-1 text-[12.5px]"
+                        className="input h-10 flex-1 px-2 py-1 text-[12.5px]"
                         placeholder="会话标题"
                       />
                       <button
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => void commitRename(session)}
-                        className="rounded p-1 text-[var(--success)] hover:bg-[var(--paper-2)]"
+                        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--success)] hover:bg-[var(--paper-2)]"
                         title="保存"
+                        aria-label="保存会话标题"
                       >
-                        <Check size={13} />
+                        <Check size={16} />
                       </button>
                       <button
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => setEditingId(null)}
-                        className="rounded p-1 text-[var(--muted)] hover:bg-[var(--paper-2)]"
+                        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--paper-2)]"
                         title="取消"
+                        aria-label="取消重命名"
                       >
-                        <X size={13} />
+                        <X size={16} />
                       </button>
                     </div>
                   ) : (
@@ -157,7 +159,7 @@ export default function ChatSessionList({
                       <button
                         onClick={() => onSelect(session.id)}
                         disabled={busy}
-                        className="block w-full pr-10 text-left"
+                        className="block w-full pr-24 text-left lg:pr-10"
                       >
                         <div className="flex items-baseline gap-2">
                           <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[var(--ink)]">
@@ -172,24 +174,26 @@ export default function ChatSessionList({
                             (session.messageCount ? `${session.messageCount} 条消息` : "暂无消息")}
                         </p>
                       </button>
-                      <div className="absolute right-1.5 top-2 hidden items-center gap-0.5 rounded-lg bg-[var(--card)]/90 pl-1 group-hover:flex group-focus-within:flex">
+                      <div className="absolute right-1.5 top-1.5 hidden items-center gap-0.5 rounded-lg bg-[var(--card)]/90 p-0.5 group-hover:flex group-focus-within:flex max-lg:flex">
                         {busy ? (
-                          <Loader2 size={12} className="spin text-[var(--muted-2)]" />
+                          <Loader2 size={14} className="spin text-[var(--muted-2)]" />
                         ) : (
                           <>
                             <button
                               onClick={() => startRename(session)}
-                              className="rounded p-1 text-[var(--muted-2)] transition hover:bg-[var(--paper-2)] hover:text-[var(--ink)]"
+                              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--muted-2)] transition hover:bg-[var(--paper-2)] hover:text-[var(--ink)] lg:h-auto lg:w-auto lg:p-1"
                               title="重命名"
+                              aria-label="重命名会话"
                             >
-                              <Pencil size={12} />
+                              <Pencil size={14} />
                             </button>
                             <button
                               onClick={() => setConfirmId(session.id)}
-                              className="rounded p-1 text-[var(--muted-2)] transition hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--muted-2)] transition hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] lg:h-auto lg:w-auto lg:p-1"
                               title="删除"
+                              aria-label="删除会话"
                             >
-                              <Trash2 size={12} />
+                              <Trash2 size={14} />
                             </button>
                           </>
                         )}

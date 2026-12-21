@@ -899,4 +899,184 @@ mark {
 
 .duplicate-toggle { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
 
+/* ---------- mobile & touch polish ---------- */
+.chat-shell { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+.document-page article { min-width: 0; }
+.chat-mobile-menu { display: none; }
+
+@media (max-width: 1023px) {
+  .chat-mobile-menu { display: inline-flex; }
+  /* 顶部栏：保留 50px 内容高度，额外让出刘海 / 灵动岛安全区。 */
+  .mobile-topbar {
+    height: calc(50px + env(safe-area-inset-top, 0px));
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-left: max(8px, env(safe-area-inset-left, 0px));
+    padding-right: max(8px, env(safe-area-inset-right, 0px));
+    gap: 4px;
+  }
+  .mobile-topbar button {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+  }
+  .mobile-topbar > a { min-height: 44px; padding: 0 8px; border-radius: 9px; }
+  .mobile-topbar > a:last-child { width: 44px; padding: 0; justify-content: center; }
+  .mobile-topbar button:active, .mobile-topbar > a:active { background: var(--paper-2); }
+
+  .library-workspace { height: calc(100dvh - 50px - env(safe-area-inset-top, 0px)); }
+  .chat-shell { height: calc(100dvh - 50px - env(safe-area-inset-top, 0px)); }
+  .chat-composer { padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px)); }
+  .chat-mobile-panel {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .reader-assistant { padding-bottom: env(safe-area-inset-bottom, 0px); }
+
+  /* 移动抽屉：更宽的点击区与更易读的导航。 */
+  .mobile-rail { width: min(300px, 86vw); }
+  .mobile-rail .reader-sidebar {
+    width: 100%;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .mobile-rail-close {
+    top: calc(7px + env(safe-area-inset-top, 0px));
+    right: 7px;
+    width: 44px;
+    height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border-radius: 10px;
+  }
+  .mobile-rail .rail-link { min-height: 44px; padding: 10px 12px; font-size: 14px; }
+  .mobile-rail .rail-search { height: 44px; margin-bottom: 16px; }
+  .mobile-rail .rail-search kbd { display: none; }
+  .mobile-rail .rail-section-add { width: 40px; height: 40px; margin: -10px -8px -10px 0; display: inline-flex; align-items: center; justify-content: center; }
+  .mobile-rail .rail-account button {
+    min-width: 40px;
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* 触控尺寸：按钮、图标按钮与输入控件。 */
+  .btn { min-height: 40px; }
+  .btn-sm { min-height: 40px; padding: 8px 12px; }
+  .btn-icon { min-width: 40px; min-height: 40px; padding: 8px; }
+  .icon-button { width: 40px; height: 40px; }
+  .library-heading .icon-button { width: 40px; height: 40px; }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+  input[type="checkbox"], input[type="radio"] { width: 18px !important; height: 18px !important; flex-shrink: 0; }
+
+  .reader-toolbar-actions > button,
+  .reader-toolbar-actions > a,
+  .reader-back,
+  .reader-list-toggle { width: 40px; height: 40px; padding: 0; }
+  .reader-toolbar-actions { gap: 2px; }
+  .reader-toolbar-actions .reader-ai-toggle { width: auto; min-width: 40px; height: 40px; padding: 0 10px; margin-left: 2px; font-size: 11.5px; }
+}
+
+@media (max-width: 899px) {
+  .library-search { height: 46px; padding-left: 13px; }
+  .library-search input { height: 100%; min-height: 44px; }
+  .library-search button { min-width: 36px; min-height: 36px; padding: 0; }
+  .mobile-rail .rail-search input { height: 100%; min-height: 44px; }
+  .library-quick-controls { gap: 6px; padding: 11px 0 12px; }
+  .library-quick-controls select,
+  .library-quick-controls button { min-height: 36px; }
+  .library-quick-controls button { padding: 6px 8px; }
+  .library-quick-controls .duplicate-toggle { min-height: 36px; }
+  .library-quick-controls select { max-width: 112px; }
+  .library-list-meta { min-height: 46px; }
+  .library-list-meta label,
+  .library-list-meta select { min-height: 36px; }
+  .library-list-meta select { max-width: 96px; }
+  .library-list-footer {
+    height: auto;
+    min-height: 48px;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .library-list-footer button { width: 36px; height: 36px; border-radius: 8px; }
+  .library-filter-panel select,
+  .library-filter-panel input { min-height: 40px; }
+
+  /* 阅读操作区和阅读助手在手机上拥有更大的触控面与正文。 */
+  .document-back-link { min-height: 44px; margin: -8px 0; font-size: 13px; }
+  .reading-meta button { min-height: 36px; padding: 4px 0; }
+  .reading-origin-source { min-height: 36px; padding-top: 6px; padding-bottom: 6px; }
+  .reading-origin-folder { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; min-width: 36px; padding: 0 6px; }
+  .document-page header .chip { min-height: 36px; display: inline-flex; align-items: center; }
+  .source-editor-toggle { min-height: 36px; }
+  .reading-actions > a { min-height: 36px; padding: 8px 10px; font-size: 11px; }
+  .reading-tag { min-height: 28px; display: inline-flex; align-items: center; font-size: 11px; }
+  .reading-tools button { min-height: 36px; }
+  .reading-outline button { min-height: 38px; padding: 8px 10px; font-size: 13px; }
+  .source-folders button { min-height: 38px; }
+  .source-folder-row .source-folder-toggle { width: 38px; height: 38px; flex-basis: 38px; }
+
+  .overview-page .section-more-link,
+  .overview-page .source-dist-link { display: inline-flex; align-items: center; min-height: 36px; }
+  .stat-card-hint { white-space: nowrap; font-size: 10.5px; letter-spacing: -0.01em; }
+  .overview-page .section-more-link { padding: 0 2px; margin-right: -2px; }
+  .source-count-link { display: inline-flex; align-items: center; min-height: 36px; }
+  .chat-config-link { display: inline-flex; align-items: center; min-height: 36px; padding: 0 2px; }
+  .citation-title { padding: 10px 0; }
+  .citation-external { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; min-height: 40px; padding: 0; }
+  .ai-access-page dd a.link { display: inline-flex; align-items: center; min-height: 36px; }
+
+  .reader-assistant > header button { min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; }
+  .assistant-context { font-size: 12px; }
+  .assistant-context label, .assistant-context p { font-size: 11.5px; }
+  .assistant-context select { min-height: 38px; font-size: 16px !important; }
+  .assistant-welcome h3 { font-size: 15px; }
+  .assistant-welcome p { font-size: 12.5px; line-height: 1.8; }
+  .assistant-welcome > button { min-height: 44px; font-size: 12.5px; }
+  .assistant-message .prose-kb { font-size: 13px; line-height: 1.85; }
+  .assistant-message .prose-kb h1, .assistant-message .prose-kb h2, .assistant-message .prose-kb h3 { font-size: 15px; }
+  .assistant-role { font-size: 11px; }
+  .assistant-citations a { min-height: 36px; display: flex; align-items: center; font-size: 11px; padding: 8px 10px; }
+  .assistant-note, .assistant-full-session { font-size: 11px; }
+  .assistant-composer textarea { min-height: 60px; }
+  .assistant-composer > div > span { font-size: 10px; }
+  .assistant-send { width: 40px; height: 40px; }
+  .assistant-error { font-size: 12px; }
+
+  /* 对话 Markdown：宽表格局部横滚，避免整页左右晃动。 */
+  .prose-kb table { display: block; max-width: 100%; overflow-x: auto; }
+  .prose-kb pre { max-width: 100%; -webkit-overflow-scrolling: touch; }
+  .prose-kb code { overflow-wrap: anywhere; }
+
+  /* AI 接入：长 URL 与 curl 示例在窄屏完整换行。 */
+  .ai-access-page pre,
+  .ai-access-page pre code { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+  .ai-access-page dd code,
+  .ai-access-page dd a { overflow-wrap: anywhere; }
+
+  /* 图片预览：更大的关闭 / 缩放按钮，并为 320px 屏留出换行空间。 */
+  .image-dialog { width: 96vw; max-width: 96vw; max-height: 92dvh; }
+  .image-dialog-tools { flex-wrap: wrap; gap: 4px; padding: 8px; }
+  .image-dialog-tools button { min-height: 40px; padding: 6px 10px; font-size: 13px; }
+  .image-dialog-viewport { max-height: 68dvh; }
+}
+
+@media (max-width: 520px) {
+  .document-page { padding-left: 16px; padding-right: 16px; }
+  .reading-document { padding-left: 20px; padding-right: 20px; }
+  .reading-document > h1 { font-size: 25px; }
+  .reading-document h2 { font-size: 21px; }
+  .reading-document h3 { font-size: 18px; }
+}
+
 .reader-image-open { min-width: 32px; min-height: 32px; }

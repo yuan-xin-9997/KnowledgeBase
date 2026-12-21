@@ -48,15 +48,15 @@ function errorMessage(error: unknown): string {
 
 function StatsSkeleton() {
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
       {[0, 1, 2, 3].map((index) => (
-        <div key={index} className="card p-5">
+        <div key={index} className="card p-4 sm:p-5">
           <div className="flex items-start justify-between">
             <div className="skeleton h-3 w-16" />
-            <div className="skeleton h-8 w-8 rounded-lg" />
+            <div className="skeleton h-7 w-7 rounded-lg sm:h-8 sm:w-8" />
           </div>
-          <div className="skeleton mt-6 h-8 w-24" />
-          <div className="skeleton mt-3 h-3 w-32" />
+          <div className="skeleton mt-6 h-8 w-20 sm:w-24" />
+          <div className="skeleton mt-3 h-3 w-20 sm:w-32" />
         </div>
       ))}
     </div>
@@ -125,7 +125,7 @@ export default function DashboardPage() {
   const hasSources = (data?.stats.sources ?? 0) > 0;
 
   return (
-    <div>
+    <div className="overview-page">
       <PageHeader
         eyebrow="Overview"
         title="你的知识总览"
@@ -167,7 +167,7 @@ export default function DashboardPage() {
 
         {data && (
           <>
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
               <StatCard
                 label="知识条目"
                 value={formatNumber(data.stats.documents)}
@@ -256,7 +256,7 @@ export default function DashboardPage() {
                       </h2>
                       <Link
                         to="/library"
-                        className="inline-flex items-center gap-0.5 text-[11.5px] text-[var(--muted)] transition hover:text-[var(--accent-strong)]"
+                        className="section-more-link inline-flex items-center gap-0.5 text-[11.5px] text-[var(--muted)] transition hover:text-[var(--accent-strong)]"
                       >
                         全部内容
                         <ArrowUpRight size={12} aria-hidden />

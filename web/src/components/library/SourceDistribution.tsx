@@ -42,7 +42,7 @@ export default function SourceDistribution({
         </h2>
         <Link
           to="/sources"
-          className="inline-flex items-center gap-0.5 text-[11.5px] text-[var(--muted)] transition hover:text-[var(--accent-strong)]"
+          className="section-more-link inline-flex items-center gap-0.5 text-[11.5px] text-[var(--muted)] transition hover:text-[var(--accent-strong)]"
         >
           管理来源
           <ArrowUpRight size={12} aria-hidden />
@@ -73,7 +73,7 @@ export default function SourceDistribution({
                     />
                     <Link
                       to={`/library?sourceId=${encodeURIComponent(source.id)}`}
-                      className="truncate text-[var(--ink)] transition hover:text-[var(--accent-strong)]"
+                      className="source-dist-link truncate text-[var(--ink)] transition hover:text-[var(--accent-strong)]"
                       title={source.name}
                     >
                       {source.name}

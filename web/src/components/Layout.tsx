@@ -103,7 +103,7 @@ export default function Layout() {
             <Bot size={16} /><span>AI 会话</span>
           </NavLink>
         </nav>
-        <div className="rail-label rail-section-label"><span>信息来源</span><Link to="/sources" aria-label="添加信息来源"><Plus size={14} /></Link></div>
+        <div className="rail-label rail-section-label"><span>信息来源</span><Link to="/sources" aria-label="添加信息来源" className="rail-section-add"><Plus size={14} /></Link></div>
         <nav aria-label="按来源浏览">
           {sources.map(source => (
             <Link key={source.id} to={"/library?sourceId=" + encodeURIComponent(source.id)} title={source.name}

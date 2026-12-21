@@ -23,23 +23,23 @@ export default function StatCard({
   tone?: Tone;
 }) {
   return (
-    <div className="card card-hover flex flex-col justify-between gap-5 p-5">
+    <div className="stat-card card card-hover flex flex-col justify-between gap-3 p-4 sm:gap-5 sm:p-5">
       <div className="flex items-start justify-between gap-3">
-        <span className="pt-1 text-[12px] font-medium tracking-wide text-[var(--muted)]">
+        <span className="pt-0.5 text-[11.5px] font-medium tracking-wide text-[var(--muted)] sm:pt-1 sm:text-[12px]">
           {label}
         </span>
         <span
-          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${toneClasses[tone]}`}
+          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg sm:h-8 sm:w-8 ${toneClasses[tone]}`}
           aria-hidden
         >
-          <Icon size={15} strokeWidth={1.8} />
+          <Icon size={14} strokeWidth={1.8} />
         </span>
       </div>
       <div>
-        <div className="font-display text-[29px] font-semibold leading-none tracking-tight text-[var(--ink)]">
+        <div className="font-display text-[25px] font-semibold leading-none tracking-tight text-[var(--ink)] sm:text-[29px]">
           {value}
         </div>
-        <div className="mt-2 text-[11.5px] leading-5 text-[var(--muted-2)]">{hint}</div>
+        <div className="stat-card-hint mt-1.5 text-[11px] leading-5 text-[var(--muted-2)] sm:mt-2 sm:text-[11.5px]">{hint}</div>
       </div>
     </div>
   );

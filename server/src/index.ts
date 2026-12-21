@@ -56,6 +56,12 @@ app.addHook("onRequest", async (request) => {
   request.apiCredential = apiCredentialFromRequest(request);
 });
 
+// 内部知识库不参与搜索引擎索引；覆盖页面、静态资源、API 与 MCP 的全部响应。
+app.addHook("onSend", async (_request, reply, payload) => {
+  reply.header("X-Robots-Tag", "noindex, nofollow, noarchive");
+  return payload;
+});
+
 // Basic CSRF hardening for cookie-authenticated mutations.
 app.addHook("onRequest", async (request, reply) => {
   const method = request.method.toUpperCase();
