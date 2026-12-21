@@ -82,7 +82,7 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
         nowIso(),
       );
       const session = createSession(id);
-      setSessionCookie(reply, session.token, session.expiresAt);
+      setSessionCookie(request, reply, session.token, session.expiresAt);
       const row = db.prepare("SELECT * FROM users WHERE id = ?").get(id);
       reply.code(201).send({ user: mapUser(row as never) });
     } catch (error) {
@@ -113,7 +113,7 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
       }
       const session = createSession(row.id);
       loginAttempts.delete(key);
-      setSessionCookie(reply, session.token, session.expiresAt);
+      setSessionCookie(request, reply, session.token, session.expiresAt);
       const user = db.prepare("SELECT * FROM users WHERE id = ?").get(row.id);
       reply.send({ user: mapUser(user as never) });
     } catch (error) {
@@ -124,7 +124,7 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
   app.post("/api/auth/logout", async (request, reply) => {
     const token = request.cookies?.[SESSION_COOKIE];
     if (token) destroySession(token);
-    clearSessionCookie(reply);
+    clearSessionCookie(request, reply);
     reply.send({ ok: true });
   });
 

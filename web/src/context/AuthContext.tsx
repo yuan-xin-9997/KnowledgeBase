@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api } from "../lib/api";
+import { api, setUnauthorizedHandler } from "../lib/api";
 import type { User } from "../lib/types";
 
 interface AuthContextValue {
@@ -32,6 +32,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => setUser(null));
+    return () => setUnauthorizedHandler(null);
+  }, []);
 
   useEffect(() => {
     void refresh();

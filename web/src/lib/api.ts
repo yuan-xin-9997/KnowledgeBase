@@ -1,5 +1,12 @@
 const BASE = "";
 
+let unauthorizedHandler: (() => void) | null = null;
+
+/** Register a callback used to discard stale login state after a 401 response. */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
 export class ApiError extends Error {
   status: number;
   details?: unknown;
@@ -28,6 +35,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   if (!response.ok) {
     const record = body as { error?: string; details?: unknown } | null;
+    if (response.status === 401 && path !== "/api/auth/login") unauthorizedHandler?.();
     throw new ApiError(response.status, record?.error || `请求失败 (${response.status})`, record?.details);
   }
   return body as T;
@@ -387,6 +395,7 @@ export function streamChat(
         signal: controller.signal,
       });
       if (!response.ok || !response.body) {
+        if (response.status === 401) unauthorizedHandler?.();
         let message = `请求失败 (${response.status})`;
         try {
           const body = await response.json();

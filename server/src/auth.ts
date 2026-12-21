@@ -135,18 +135,56 @@ export function requireUser(request: FastifyRequest, reply: FastifyReply): AuthU
   return request.user;
 }
 
-export function setSessionCookie(reply: FastifyReply, token: string, expiresAt: Date): void {
-  reply.setCookie(SESSION_COOKIE, token, {
+/**
+ * The session cookie must be `Secure` whenever the browser is talking to us
+ * over HTTPS, but not when it opens the same deployment over plain HTTP (for
+ * example a LAN IP): browsers silently drop a `Secure` cookie received over
+ * HTTP, which makes a successful login look like an unauthenticated request.
+ *
+ * `request.protocol` is only trustworthy behind a configured reverse proxy.
+ * When the request targets APP_ORIGIN we therefore also trust the configured
+ * public protocol, which covers TLS-terminating proxies that are not in
+ * TRUST_PROXY (e.g. Cloudflare).
+ */
+export function sessionCookieSecure(
+  request: Pick<FastifyRequest, "protocol" | "host">,
+  appOrigin = config.appOrigin,
+): boolean {
+  if (request.protocol.toLowerCase() === "https") return true;
+  if (!appOrigin) return false;
+  try {
+    const origin = new URL(appOrigin);
+    if (origin.protocol !== "https:") return false;
+    const host = request.host.toLowerCase();
+    return origin.host === host || (origin.port === "" && host === `${origin.hostname}:443`);
+  } catch {
+    return false;
+  }
+}
+
+function sessionCookieOptions(request: FastifyRequest) {
+  return {
     path: "/",
     httpOnly: true,
     sameSite: "lax",
-    secure: config.appOrigin.startsWith("https://"),
+    secure: sessionCookieSecure(request),
+  } as const;
+}
+
+export function setSessionCookie(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  token: string,
+  expiresAt: Date,
+): void {
+  reply.setCookie(SESSION_COOKIE, token, {
+    ...sessionCookieOptions(request),
     expires: expiresAt,
   });
 }
 
-export function clearSessionCookie(reply: FastifyReply): void {
-  reply.clearCookie(SESSION_COOKIE, { path: "/" });
+export function clearSessionCookie(request: FastifyRequest, reply: FastifyReply): void {
+  reply.clearCookie(SESSION_COOKIE, sessionCookieOptions(request));
 }
 
 export function timingSafeEqual(a: string, b: string): boolean {
