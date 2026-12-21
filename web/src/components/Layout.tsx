@@ -6,6 +6,8 @@ import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
 import { loadSavedViews, readPreference, storeSavedViews, writePreference, type SavedView } from "../lib/library";
 import type { Source } from "../lib/types";
+import { useDialogFocus } from "../lib/useDialogFocus";
+import { useMediaQuery } from "../lib/useMediaQuery";
 
 export default function Layout() {
   const { user, logout } = useAuth();
@@ -20,6 +22,10 @@ export default function Layout() {
   const [sourceError, setSourceError] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState(() => readPreference<boolean>(`kb:ui:rail-collapsed:${user?.id ?? "guest"}`, false) === true);
   const searchRef = useRef<HTMLInputElement>(null);
+  const navTriggerRef = useRef<HTMLButtonElement>(null);
+  const navCloseRef = useRef<HTMLButtonElement>(null);
+  const navDialogRef = useRef<HTMLDivElement>(null);
+  const desktopLayout = useMediaQuery("(min-width: 1024px)");
   const params = new URLSearchParams(location.search);
   const inLibrary = location.pathname === "/library";
   const sourceId = params.get("sourceId");
@@ -27,6 +33,11 @@ export default function Layout() {
   const selectedTag = params.get("tag");
 
   useEffect(() => { setMobileOpen(false); }, [location.pathname, location.search]);
+  useEffect(() => { if (desktopLayout) setMobileOpen(false); }, [desktopLayout]);
+  useDialogFocus(mobileOpen, navDialogRef, () => setMobileOpen(false), {
+    initialFocus: navCloseRef,
+    returnFocus: navTriggerRef,
+  });
   useEffect(() => {
     let alive = true;
     void api.sources.list().then(value => {
@@ -152,13 +163,15 @@ export default function Layout() {
   );
   return (
     <div className={"app-reader-shell" + (railCollapsed ? " rail-collapsed" : "")}>
-      <aside className="desktop-rail">{renderSidebar(railCollapsed)}</aside>
-      {mobileOpen && <div className="mobile-rail-layer" role="dialog" aria-modal="true" aria-label="导航菜单">
-        <button className="mobile-rail-scrim" aria-label="收起导航" onClick={() => setMobileOpen(false)} />
-        <div className="mobile-rail">{renderSidebar(false)}<button className="mobile-rail-close" aria-label="关闭导航" onClick={() => setMobileOpen(false)}><X size={18} /></button></div>
+      <aside className="desktop-rail" inert={mobileOpen ? true : undefined}>{renderSidebar(railCollapsed)}</aside>
+      {mobileOpen && <div className="mobile-rail-layer">
+        <div className="mobile-rail-scrim" aria-hidden="true" onClick={() => setMobileOpen(false)} />
+        <div className="mobile-rail" role="dialog" aria-modal="true" aria-label="导航菜单" tabIndex={-1} ref={navDialogRef}>
+          {renderSidebar(false)}<button ref={navCloseRef} className="mobile-rail-close" aria-label="关闭导航" onClick={() => setMobileOpen(false)}><X size={18} /></button>
+        </div>
       </div>}
-      <div className="app-reader-main">
-        <div className="mobile-topbar"><button aria-label="打开导航" onClick={() => setMobileOpen(true)}><Menu size={20} /></button><Link to="/library"><BookOpen size={18} />知屿</Link><Link to="/sources" aria-label="管理来源"><Plus size={19} /></Link></div>
+      <div className="app-reader-main" inert={mobileOpen ? true : undefined}>
+        <div className="mobile-topbar"><button ref={navTriggerRef} aria-label="打开导航" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Menu size={20} /></button><Link to="/library"><BookOpen size={18} />知屿</Link><Link to="/sources" aria-label="管理来源"><Plus size={19} /></Link></div>
         <main><Outlet /></main>
       </div>
     </div>

@@ -45,6 +45,8 @@ export default function LibraryPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const [viewName, setViewName] = useState("");
+  const readerReturnRef = useRef<HTMLElement | null>(null);
+  const readerReturnIdRef = useRef<string | null>(null);
   const [reload, setReload] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const [listHidden, setListHidden] = useState(() => readPreference<boolean>(`kb:ui:list-hidden:${user?.id ?? "guest"}`, false) === true);
@@ -58,6 +60,8 @@ export default function LibraryPage() {
   const listScroll = useRef<HTMLDivElement>(null);
   const requestId = useRef(0);
   const loadedKey = useRef("");
+  const setParamsRef = useRef(setParams);
+  setParamsRef.current = setParams;
   const queryKey = JSON.stringify([q, mode, sourceId, folder, deduplicate, kind, format, tag, from, to, sort, page, reload]);
   const items = result?.items || [];
   const total = result?.total || 0;
@@ -86,7 +90,7 @@ export default function LibraryPage() {
       if (id !== requestId.current) return;
       const lastPage = Math.max(1, Math.ceil(value.total / PAGE_SIZE));
       if (page > lastPage) {
-        setParams(previous => { const next = new URLSearchParams(previous); next.set("page", String(lastPage)); next.delete("doc"); return next; }, { replace: true });
+        setParamsRef.current(previous => { const next = new URLSearchParams(previous); next.set("page", String(lastPage)); next.delete("doc"); return next; }, { replace: true });
       }
       loadedKey.current = queryKey;
       setResult(value); listScroll.current?.scrollTo(0, 0);
@@ -94,7 +98,7 @@ export default function LibraryPage() {
       if (id === requestId.current) { setError(reason instanceof Error ? reason.message : "加载失败，请重试"); setResult(null); }
     }).finally(() => { if (id === requestId.current) setLoading(false); });
     return () => { requestId.current++; };
-  }, [q, mode, sourceId, folder, deduplicate, kind, format, tag, from, to, sort, page, reload, queryKey, setParams]);
+  }, [q, mode, sourceId, folder, deduplicate, kind, format, tag, from, to, sort, page, reload, queryKey]);
   useEffect(() => { setDismissed(false); }, [q, mode, sourceId, folder, deduplicate, kind, format, tag, from, to, page]);
   useEffect(() => {
     if (!loading && loadedKey.current === queryKey && !selectedId && !dismissed && items.length && window.matchMedia("(min-width: 900px)").matches) {
@@ -104,6 +108,13 @@ export default function LibraryPage() {
   useEffect(() => {
     document.getElementById("library-row-" + selectedId)?.scrollIntoView({ block: "nearest" });
   }, [selectedId]);
+  // Selecting a result refreshes the list, so the opener row can be replaced while the
+  // reader is open. Keep the return-focus ref on the live row with the same id.
+  useEffect(() => {
+    if (!readerReturnIdRef.current || !selectedId) return;
+    const liveRow = document.getElementById(readerReturnIdRef.current);
+    if (liveRow) readerReturnRef.current = liveRow;
+  }, [selectedId, loading, items]);
 
   const patch = useCallback((changes: Record<string, string | null>) => {
     setDismissed(false);
@@ -141,6 +152,15 @@ export default function LibraryPage() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [compactFolders, folderOpen, closeFolderBrowser]);
   const selectDocument = (id: string) => {
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (active?.closest(".library-list-column")) {
+      readerReturnRef.current = active;
+      readerReturnIdRef.current = active.closest<HTMLElement>(".library-row")?.id ?? null;
+    } else if (!readerReturnRef.current?.isConnected) {
+      const row = document.getElementById("library-row-" + id);
+      readerReturnRef.current = row;
+      readerReturnIdRef.current = row?.id ?? null;
+    }
     writePreference(`kb:last-document:${user?.id}:${sourceId}:${folder}`, { id, page });
     setDismissed(false);
     setParams(previous => { const next = new URLSearchParams(previous); next.set("doc", id); next.delete("passage"); return next; });
@@ -151,9 +171,14 @@ export default function LibraryPage() {
   };
   const reset = () => { setInput(""); setDismissed(false); setParams({}); };
   return <div className={"library-workspace " + (selectedId ? "has-selection " : "") + (listHidden ? "list-hidden" : "")}>
-    <section className={"library-list-column " + (!selectedId || dismissed ? "wide-list" : "")} aria-label="文档列表" onKeyDown={event => {
+    <section className={"library-list-column " + (!selectedId || dismissed ? "wide-list" : "")} aria-label="文档列表" inert={compactFolders && selectedId ? true : undefined} onKeyDown={event => {
+      if (compactFolders && (selectedId || folderOpen)) return;
       const target = event.target as HTMLElement;
       if (target.matches("input, textarea, select") || target.isContentEditable || !items.length || loading) return;
+      // Header controls, inline folder buttons and links keep their own arrow-key behavior.
+      // The mobile folder sheet is rendered inside this section, so its keys must never select a document behind it.
+      const control = target.closest("button, a, [role='button']");
+      if (control && !control.classList.contains("library-row")) return;
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         const next = event.key === "ArrowDown" ? Math.min(items.length - 1, currentIndex + 1) : Math.max(0, currentIndex - 1);
@@ -247,7 +272,7 @@ export default function LibraryPage() {
         </div>
       </div>}
     </section>
-    <ReaderPane folder={folder} query={q} passage={params.get("passage") || ""} id={selectedId} listHidden={listHidden}
+    <ReaderPane folder={folder} query={q} passage={params.get("passage") || ""} id={selectedId} listHidden={listHidden} returnFocusRef={readerReturnRef}
       onToggleList={() => setListHidden(value => !value)} onClose={() => {
         setDismissed(true);
         if (listHidden) setListHidden(false);

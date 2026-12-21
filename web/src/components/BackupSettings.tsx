@@ -18,7 +18,7 @@ export default function BackupSettings() {
     catch (reason) { setError(reason instanceof Error ? reason.message : "备份操作失败"); }
     finally { await load(); setBusy(false); }
   };
-  return <section className="card mt-8 p-5" aria-label="备份与恢复"><h2>备份与恢复</h2>
+  return <section className="backup-settings card mt-8 p-5" aria-label="备份与恢复"><h2>备份与恢复</h2>
     <p className="mt-2 text-sm">备份系统数据库与加密密钥；创建后自动恢复到临时目录，验证完整性、关联和密钥可用性。</p>
     <p className="mt-2 text-xs">原始信息源不包含在备份中，SMB 附件缓存可重新同步。浏览器内的阅读进度不包含在系统备份中。</p>
     {status?.lastAttempt && <p className="mt-2 text-sm">最近操作：{status.lastAttempt.status === "success" ? "成功" : status.lastAttempt.status === "running" ? "执行中" : "失败"} · {formatDate(status.lastAttempt.time, true)} {status.lastAttempt.error}</p>}

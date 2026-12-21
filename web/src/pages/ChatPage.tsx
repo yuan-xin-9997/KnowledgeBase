@@ -19,6 +19,8 @@ import type { DocumentMeta } from "../components/chat/DocumentPicker";
 import { useToast } from "../components/Toast";
 import { api, streamChat } from "../lib/api";
 import type { ChatScope, ChatSession, Provider, Source } from "../lib/types";
+import { useDialogFocus } from "../lib/useDialogFocus";
+import { useMediaQuery } from "../lib/useMediaQuery";
 
 const EMPTY_SCOPE: ChatScope = { mode: "all", sourceIds: [], documentIds: [] };
 
@@ -62,6 +64,7 @@ export default function ChatPage() {
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [draftScope, setDraftScope] = useState<ChatScope>(EMPTY_SCOPE);
   const [draftProviderId, setDraftProviderId] = useState<string | null>(null);
+  const desktopChat = useMediaQuery("(min-width: 1280px)");
 
   const streamRef = useRef<ChatStreamState | null>(null);
   const abortRef = useRef<(() => void) | null>(null);
@@ -73,6 +76,12 @@ export default function ChatPage() {
   const docMetaRef = useRef<Record<string, DocumentMeta>>({});
   const pendingMetaRef = useRef<Set<string>>(new Set());
   const providersRef = useRef<Provider[]>([]);
+  const menuRef = useRef<HTMLButtonElement>(null);
+  const scopeButtonRef = useRef<HTMLButtonElement>(null);
+  const mobilePanelRef = useRef<HTMLDivElement>(null);
+  const sessionCloseRef = useRef<HTMLButtonElement>(null);
+  const scopeCloseRef = useRef<HTMLButtonElement>(null);
+  const mobileReturnRef = useRef<HTMLElement | null>(null);
 
   const updateStream = useCallback((next: ChatStreamState | null) => {
     streamRef.current = next;
@@ -303,13 +312,13 @@ export default function ChatPage() {
   }, [session?.id]);
 
   useEffect(() => {
-    if (mobilePanel === "none") return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMobilePanel("none");
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mobilePanel]);
+    if (desktopChat) setMobilePanel("none");
+  }, [desktopChat]);
+  useDialogFocus(mobilePanel !== "none", mobilePanelRef, () => setMobilePanel("none"), {
+    initialFocus: mobilePanel === "sessions" ? sessionCloseRef : scopeCloseRef,
+    returnFocus: mobileReturnRef,
+    focusKey: mobilePanel,
+  });
 
   const activeScope = session?.scope ?? draftScope;
   const activeProviderId = session ? session.providerId : draftProviderId;
@@ -352,10 +361,16 @@ export default function ChatPage() {
 
   const handleSaveScope = async (next: ChatScope) => {
     if (!session) {
+      // Persisting the draft clears dirty and disables the save button, so hand
+      // focus to the drawer's stable close control before that commit.
+      scopeCloseRef.current?.focus({ preventScroll: true });
       setDraftScope(next);
       toast("知识范围已保存，将在发送时生效", "success");
       return;
     }
+    // Saving disables the submit button that was just activated. Hand focus to the
+    // drawer's close button first so the disabled control does not drop it to <body>.
+    scopeCloseRef.current?.focus({ preventScroll: true });
     setScopeSaving(true);
     try {
       const result = await api.chat.update(session.id, { scope: next });
@@ -619,9 +634,10 @@ export default function ChatPage() {
   };
 
   const toggleScope = () => {
-    if (typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches) {
+    if (desktopChat) {
       setScopeOpen((open) => !open);
     } else {
+      mobileReturnRef.current = scopeButtonRef.current;
       setMobilePanel("scope");
     }
   };
@@ -640,7 +656,8 @@ export default function ChatPage() {
       onRename={handleRename}
       onDelete={handleDelete}
       onClose={() => setMobilePanel("none")}
-      className="w-full border-r border-[var(--line)] lg:w-[250px]"
+      closeRef={sessionCloseRef}
+      className="w-full border-r border-[var(--line)] xl:w-[250px]"
     />
   );
 
@@ -653,11 +670,12 @@ export default function ChatPage() {
       saving={scopeSaving}
       onSave={handleSaveScope}
       onClose={() => {
-        if (typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches) {
+        if (desktopChat) {
           setScopeOpen(false);
         }
         setMobilePanel("none");
       }}
+      closeRef={scopeCloseRef}
     />
   );
 
@@ -665,23 +683,28 @@ export default function ChatPage() {
 
   return (
     <div className="chat-shell flex flex-col overflow-hidden bg-[var(--paper)]">
-      <div className="flex min-h-0 flex-1">
-        <aside className="hidden shrink-0 lg:block">{sessionList}</aside>
+      <div className="flex min-h-0 flex-1" inert={mobilePanel !== "none" ? true : undefined}>
+        {desktopChat && <aside className="hidden shrink-0 xl:block">{sessionList}</aside>}
 
         <section className="flex min-w-0 flex-1 flex-col">
-          <header className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] bg-[var(--card)]/55 px-3 py-2.5 sm:px-4 lg:px-5">
+          <header className="chat-header flex flex-wrap items-center gap-2 border-b border-[var(--line)] bg-[var(--card)]/55 px-3 py-2.5 sm:px-4 xl:px-5">
             <button
-              onClick={() => setMobilePanel("sessions")}
+              ref={menuRef}
+              onClick={() => {
+                mobileReturnRef.current = menuRef.current;
+                setMobilePanel("sessions");
+              }}
               className="btn btn-ghost btn-icon chat-mobile-menu"
               title="会话列表"
               aria-label="会话列表"
+              aria-expanded={mobilePanel === "sessions"}
             >
               <Menu size={16} />
             </button>
 
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <h1 className="truncate font-display text-[16px] font-semibold lg:text-[17px]">
+                <h1 className="truncate font-display text-[16px] font-semibold xl:text-[17px]">
                   {session?.title || (bootstrapping ? "正在创建会话…" : "新会话")}
                 </h1>
                 {stream && (
@@ -706,13 +729,13 @@ export default function ChatPage() {
               </div>
             </div>
 
-            <div className="relative order-3 w-full shrink-0 sm:order-none sm:w-auto">
+            <div className="chat-provider-picker relative order-3 w-full shrink-0 sm:order-none sm:w-auto">
               <select
                 value={activeProviderId ?? ""}
                 onChange={(event) => void handleProviderChange(event.target.value)}
                 disabled={providersLoading || enabledProviders.length === 0}
                 title="选择模型"
-                className="select w-full py-1.5 pl-2.5 pr-7 text-[11.5px] leading-5 sm:w-[172px]"
+                className="chat-provider-select select w-full py-1.5 pl-2.5 pr-7 text-[11.5px] leading-5 sm:w-[172px]"
               >
                 {providerOptions.length === 0 && <option value="">未配置模型</option>}
                 {providerOptions.length > 0 && !activeProviderId && <option value="">未选择模型</option>}
@@ -726,10 +749,12 @@ export default function ChatPage() {
             </div>
 
             <button
+              ref={scopeButtonRef}
               onClick={toggleScope}
               className="btn btn-ghost btn-sm shrink-0"
               title="设置知识范围"
               aria-label="设置知识范围"
+              aria-expanded={desktopChat ? scopeOpen : mobilePanel === "scope"}
             >
               <PanelRight size={14} />
               <span className="hidden sm:inline">设置范围</span>
@@ -737,7 +762,7 @@ export default function ChatPage() {
           </header>
 
           {bannerError && (
-            <div className="flex items-start gap-2 border-b border-[var(--danger)]/20 bg-[var(--danger-soft)] px-3 py-2 text-[12px] leading-5 text-[var(--danger)] sm:px-4 lg:px-5">
+            <div className="chat-error-banner flex items-start gap-2 border-b border-[var(--danger)]/20 bg-[var(--danger-soft)] px-3 py-2 text-[12px] leading-5 text-[var(--danger)] sm:px-4 xl:px-5">
               <AlertCircle size={14} className="mt-0.5 shrink-0" />
               <span className="min-w-0 flex-1">{bannerError}</span>
               <button
@@ -776,20 +801,25 @@ export default function ChatPage() {
           />
         </section>
 
-        {scopeOpen && (
-          <aside className="hidden w-[300px] shrink-0 border-l border-[var(--line)] lg:block">
+        {desktopChat && scopeOpen && (
+          <aside className="hidden w-[300px] shrink-0 border-l border-[var(--line)] xl:block">
             {scopePanel}
           </aside>
         )}
       </div>
 
       {mobilePanel !== "none" && (
-        <div className="fixed inset-0 z-50 lg:hidden">
+        <div className="fixed inset-0 z-50 xl:hidden">
           <div
             className="absolute inset-0 bg-black/40 backdrop-blur-sm"
             onClick={() => setMobilePanel("none")}
           />
           <div
+            ref={mobilePanelRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={mobilePanel === "sessions" ? "会话列表" : "知识范围"}
+            tabIndex={-1}
             className={`chat-mobile-panel absolute inset-y-0 w-[320px] max-w-[88vw] bg-[var(--card)] shadow-[var(--shadow-md)] ${
               mobilePanel === "sessions" ? "left-0" : "right-0"
             }`}

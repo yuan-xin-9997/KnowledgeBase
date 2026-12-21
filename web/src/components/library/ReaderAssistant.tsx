@@ -1,5 +1,5 @@
 import { citationLink } from "../../lib/library";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -7,7 +7,10 @@ import { ArrowUp, Bot, ExternalLink, Loader2, Square, X } from "lucide-react";
 import { api, streamChat } from "../../lib/api";
 import type { ChatMessage, ChatScope, DocumentDetail, Provider } from "../../lib/types";
 
-export default function ReaderAssistant({ document, onClose, folder = "" }: { document: DocumentDetail; folder?: string; onClose: () => void }) {
+export default function ReaderAssistant({ document, onClose, folder = "", modal = false, panelRef, closeRef }: {
+  document: DocumentDetail; folder?: string; onClose: () => void;
+  modal?: boolean; panelRef?: RefObject<HTMLElement | null>; closeRef?: RefObject<HTMLButtonElement | null>;
+}) {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [providerId, setProviderId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -69,8 +72,8 @@ export default function ReaderAssistant({ document, onClose, folder = "" }: { do
       if (alive.current && currentRequest === requestNumber.current) { setError(reason instanceof Error ? reason.message : "提问失败，请重试"); setBusy(false); }
     }
   };
-  return <aside className="reader-assistant" aria-label="阅读 AI 助手">
-    <header><span><Bot size={17} />阅读助手</span><button aria-label="关闭阅读助手" onClick={onClose}><X size={17} /></button></header>
+  return <aside className="reader-assistant" aria-label="阅读 AI 助手" role={modal ? "dialog" : undefined} aria-modal={modal ? true : undefined} tabIndex={modal ? -1 : undefined} ref={panelRef}>
+    <header><span><Bot size={17} />阅读助手</span><button ref={closeRef} aria-label="关闭阅读助手" onClick={onClose}><X size={17} /></button></header>
     <div className="assistant-context">
       <label>知识范围<select aria-label="助手知识范围" disabled={busy} value={scope} onChange={event => { setScope(event.target.value); reset(); }}>
         <option value="document">当前文档</option><option value="source">当前来源</option>{folder && <option value="folder">当前文件夹（含子目录）</option>}<option value="all">全部知识库</option><option value="none">不使用知识库</option>

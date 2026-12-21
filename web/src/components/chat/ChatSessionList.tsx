@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Check, Loader2, MessageSquarePlus, Pencil, Trash2, X } from "lucide-react";
 import type { ChatSession } from "../../lib/types";
 import { relativeTime } from "../../lib/format";
@@ -13,6 +13,7 @@ export default function ChatSessionList({
   onRename,
   onDelete,
   onClose,
+  closeRef,
   className = "",
 }: {
   sessions: ChatSession[];
@@ -24,6 +25,7 @@ export default function ChatSessionList({
   onRename: (id: string, title: string) => Promise<void> | void;
   onDelete: (id: string) => Promise<void> | void;
   onClose?: () => void;
+  closeRef?: RefObject<HTMLButtonElement | null>;
   className?: string;
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -31,12 +33,33 @@ export default function ChatSessionList({
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const renameTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const renameSessionRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (editingId) inputRef.current?.focus();
-  }, [editingId]);
+    if (editingId) {
+      inputRef.current?.focus();
+      return;
+    }
+    // While a rename request is in flight the row shows a busy spinner, so wait for
+    // the renamed row to render again before handing focus back to its rename button.
+    if (busyId) return;
+    const previous = renameTriggerRef.current;
+    const sessionId = renameSessionRef.current;
+    renameTriggerRef.current = null;
+    if (!previous && !sessionId) return;
+    const live =
+      previous?.isConnected
+        ? previous
+        : listRef.current?.querySelector<HTMLElement>(
+            `[data-session-id="${sessionId}"] [aria-label="重命名会话"]`,
+          );
+    live?.focus({ preventScroll: true });
+  }, [editingId, busyId]);
 
   const startRename = (session: ChatSession) => {
+    renameSessionRef.current = session.id;
     setEditingId(session.id);
     setDraftTitle(session.title || "");
     setConfirmId(null);
@@ -66,7 +89,7 @@ export default function ChatSessionList({
   };
 
   return (
-    <div className={`flex h-full flex-col bg-[var(--card)] ${className}`}>
+    <div ref={listRef} className={`flex h-full flex-col bg-[var(--card)] ${className}`}>
       <div className="flex items-center justify-between gap-2 px-3.5 pb-3 pt-4">
         <div className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[var(--muted-2)]">
           会话
@@ -84,7 +107,8 @@ export default function ChatSessionList({
           {onClose && (
             <button
               onClick={onClose}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--muted-2)] transition hover:bg-[var(--paper-2)] hover:text-[var(--ink)] lg:hidden"
+              ref={closeRef}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--muted-2)] transition hover:bg-[var(--paper-2)] hover:text-[var(--ink)] xl:hidden"
               aria-label="关闭会话列表"
             >
               <X size={17} />
@@ -110,6 +134,7 @@ export default function ChatSessionList({
               return (
                 <div
                   key={session.id}
+                  data-session-id={session.id}
                   className={`group relative rounded-xl border px-2.5 py-2.5 transition ${
                     active
                       ? "border-[var(--line-strong)] bg-[var(--paper)] shadow-[var(--shadow-sm)]"
@@ -127,9 +152,11 @@ export default function ChatSessionList({
                             event.preventDefault();
                             void commitRename(session);
                           } else if (event.key === "Escape") {
+                            event.stopPropagation();
                             setEditingId(null);
                           }
                         }}
+                        data-escape-local
                         onBlur={() => void commitRename(session)}
                         maxLength={120}
                         className="input h-10 flex-1 px-2 py-1 text-[12.5px]"
@@ -159,7 +186,7 @@ export default function ChatSessionList({
                       <button
                         onClick={() => onSelect(session.id)}
                         disabled={busy}
-                        className="block w-full pr-24 text-left lg:pr-10"
+                        className="block w-full pr-24 text-left xl:pr-10"
                       >
                         <div className="flex items-baseline gap-2">
                           <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[var(--ink)]">
@@ -174,14 +201,17 @@ export default function ChatSessionList({
                             (session.messageCount ? `${session.messageCount} 条消息` : "暂无消息")}
                         </p>
                       </button>
-                      <div className="absolute right-1.5 top-1.5 hidden items-center gap-0.5 rounded-lg bg-[var(--card)]/90 p-0.5 group-hover:flex group-focus-within:flex max-lg:flex">
+                      <div className="absolute right-1.5 top-1.5 hidden items-center gap-0.5 rounded-lg bg-[var(--card)]/90 p-0.5 group-hover:flex group-focus-within:flex max-xl:flex">
                         {busy ? (
                           <Loader2 size={14} className="spin text-[var(--muted-2)]" />
                         ) : (
                           <>
                             <button
-                              onClick={() => startRename(session)}
-                              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--muted-2)] transition hover:bg-[var(--paper-2)] hover:text-[var(--ink)] lg:h-auto lg:w-auto lg:p-1"
+                              onClick={(event) => {
+                                renameTriggerRef.current = event.currentTarget;
+                                startRename(session);
+                              }}
+                              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--muted-2)] transition hover:bg-[var(--paper-2)] hover:text-[var(--ink)] xl:h-auto xl:w-auto xl:p-1"
                               title="重命名"
                               aria-label="重命名会话"
                             >
@@ -189,7 +219,7 @@ export default function ChatSessionList({
                             </button>
                             <button
                               onClick={() => setConfirmId(session.id)}
-                              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--muted-2)] transition hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] lg:h-auto lg:w-auto lg:p-1"
+                              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--muted-2)] transition hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] xl:h-auto xl:w-auto xl:p-1"
                               title="删除"
                               aria-label="删除会话"
                             >

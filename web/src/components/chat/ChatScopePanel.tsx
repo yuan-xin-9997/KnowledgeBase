@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import {
   Ban,
@@ -50,6 +50,7 @@ export default function ChatScopePanel({
   saving,
   onSave,
   onClose,
+  closeRef,
 }: {
   scope: ChatScope;
   sources: Source[];
@@ -58,6 +59,7 @@ export default function ChatScopePanel({
   saving?: boolean;
   onSave: (scope: ChatScope) => Promise<void> | void;
   onClose?: () => void;
+  closeRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const key = useMemo(() => scopeKey(scope), [scope]);
   const [draft, setDraft] = useState<ChatScope>(() => normalize(scope));
@@ -121,6 +123,7 @@ export default function ChatScopePanel({
         </div>
         {onClose && (
           <button
+            ref={closeRef}
             onClick={onClose}
             className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--muted-2)] transition hover:bg-[var(--paper-2)] hover:text-[var(--ink)]"
             aria-label="关闭知识范围"

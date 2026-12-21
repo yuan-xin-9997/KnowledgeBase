@@ -10,11 +10,15 @@ import { api } from "../../lib/api";
 import type { DocumentDetail } from "../../lib/types";
 import { externalUrl } from "../../lib/library";
 import { formatBytes, formatDate } from "../../lib/format";
+import { useDialogFocus } from "../../lib/useDialogFocus";
+import { useMediaQuery } from "../../lib/useMediaQuery";
+import type { RefObject } from "react";
 import ReaderAssistant from "./ReaderAssistant";
 
-export default function ReaderPane({ id, onClose, onPrevious, onNext, onTag, folder = "", query = "", passage = "", listHidden = false, onToggleList }: {
+export default function ReaderPane({ id, onClose, onPrevious, onNext, onTag, folder = "", query = "", passage = "", listHidden = false, onToggleList, returnFocusRef }: {
   folder?: string; query?: string; passage?: string; id: string | null; onClose: () => void; onPrevious?: () => void; onNext?: () => void; onTag: (tag: string) => void;
   listHidden?: boolean; onToggleList?: () => void;
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }) {
   const [doc, setDoc] = useState<DocumentDetail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -23,6 +27,31 @@ export default function ReaderPane({ id, onClose, onPrevious, onNext, onTag, fol
   const [assistant, setAssistant] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
+  const paneRef = useRef<HTMLElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const aiToggleRef = useRef<HTMLButtonElement>(null);
+  const assistantRef = useRef<HTMLElement>(null);
+  const assistantCloseRef = useRef<HTMLButtonElement>(null);
+  const compactReader = useMediaQuery("(max-width: 899px)");
+  const assistantOverlay = useMediaQuery("(max-width: 1250px), (max-height: 600px)");
+  const assistantModal = assistant && Boolean(doc) && assistantOverlay;
+  useDialogFocus(Boolean(id) && compactReader, paneRef, () => {
+    // The assistant is a modal stacked above the mobile reader; Escape closes only the top layer.
+    if (!assistantModal) onClose();
+  }, { initialFocus: backRef, returnFocus: returnFocusRef, enabled: !assistantModal });
+  useDialogFocus(assistantModal, assistantRef, () => setAssistant(false), {
+    initialFocus: assistantCloseRef,
+    returnFocus: aiToggleRef,
+  });
+  useEffect(() => {
+    if (!assistantModal) return;
+    // Crossing the compact-reader breakpoint deactivates the lower dialog and may restore
+    // focus outside it. The assistant is still the top modal, so keep focus inside it.
+    const active = document.activeElement;
+    if (!(active instanceof Node) || !assistantRef.current?.contains(active)) {
+      assistantCloseRef.current?.focus({ preventScroll: true });
+    }
+  }, [assistantModal, compactReader]);
   useEffect(() => {
     let active = true;
     setDoc(null); setError(""); setAssistant(false); setShowInfo(false);
@@ -41,26 +70,27 @@ export default function ReaderPane({ id, onClose, onPrevious, onNext, onTag, fol
   const fullContent = doc?.content || "";
   const content = fullContent;
   const hasPageImages = Boolean(doc?.assets?.some(asset => asset.kind === "page" && asset.url));
-  return <section className={"reader-pane " + (assistant ? "with-assistant" : "")} aria-label="文档阅读预览">
-    <div className="reader-toolbar">
+  return <section ref={paneRef} className={"reader-pane " + (assistant ? "with-assistant" : "")} aria-label="文档阅读预览"
+    role={compactReader && id ? "dialog" : undefined} aria-modal={compactReader && id ? true : undefined} tabIndex={compactReader && id ? -1 : undefined}>
+    <div className="reader-toolbar" inert={assistantModal ? true : undefined}>
       <div className="reader-toolbar-nav">
         {onToggleList && <button className="reader-list-toggle" aria-label={listHidden ? "显示文档列表" : "隐藏文档列表"} title={listHidden ? "显示文档列表" : "隐藏文档列表"} onClick={onToggleList}>
           {listHidden ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
         </button>}
-        <button className="reader-back" aria-label="返回文档列表" onClick={onClose}><ArrowLeft size={17} /></button>
+        <button ref={backRef} className="reader-back" aria-label="返回文档列表" onClick={onClose}><ArrowLeft size={17} /></button>
         <span className="reader-trail"><span>{doc?.sourceName || "正在打开"}</span><ChevronRight size={12} /><span>阅读</span></span>
       </div>
       <div className="reader-toolbar-actions">
         <button aria-label="上一篇" title="上一篇" disabled={!onPrevious} onClick={onPrevious}><ChevronLeft size={16} /></button>
         <button aria-label="下一篇" title="下一篇" disabled={!onNext} onClick={onNext}><ChevronRight size={16} /></button>
         {doc && <Link to={"/library/" + doc.id} aria-label="独立阅读" title="独立阅读"><Maximize2 size={15} /></Link>}
-        <button className={"reader-ai-toggle " + (assistant ? "active" : "")} disabled={!doc} onClick={() => setAssistant(value => !value)} aria-pressed={assistant}><Bot size={16} /><span>问 AI</span></button>
+        <button ref={aiToggleRef} className={"reader-ai-toggle " + (assistant ? "active" : "")} disabled={!doc} onClick={() => setAssistant(value => !value)} aria-pressed={assistant}><Bot size={16} /><span>问 AI</span></button>
         <button className="reader-close-desktop" aria-label="收起阅读预览" title="收起阅读预览" onClick={onClose}><X size={16} /></button>
       </div>
     </div>
     {loading ? <div className="reader-loading"><Loader2 size={23} className="spin" /><p>正在打开资料…</p></div>
       : error || !doc ? <div className="reader-loading" role="alert"><FileText size={28} /><h3>这篇文档暂时无法打开</h3><p>{error}</p><button className="btn btn-ghost btn-sm" onClick={() => setRetry(value => value + 1)}><RefreshCw size={14} />重新加载</button></div>
-      : <div ref={scroll} className="reader-scroll">
+      : <div ref={scroll} className="reader-scroll" inert={assistantModal ? true : undefined}>
         <article className="reading-document">
           <DocumentOrigin doc={doc} />
           <h1>{doc.title}</h1>
@@ -79,7 +109,7 @@ export default function ReaderPane({ id, onClose, onPrevious, onNext, onTag, fol
           {previewKind(doc) ? <DocumentPreview key={doc.id} document={doc} kind={previewKind(doc)!} /> : content.trim() || hasPageImages ? <ReadingBody key={doc.id} document={doc} query={query} passage={passage} scrollRoot={scroll} /> : <div className="reader-no-body"><FileText size={27} /><h3>{doc.kind === "note" ? "这条笔记没有额外正文" : "暂时只有文件信息"}</h3><p>{doc.kind === "note" ? "笔记标题已完整显示在上方。来源没有提供其他可阅读的文本内容。" : doc.metadata?.sizeExceeded ? "文件超过来源的大小上限，尚未提取正文。可以在来源设置中调整上限后重新同步。" : "这个格式尚未提取出可阅读的正文。你可以打开原文件，或到信息来源中重新同步。"}</p><Link to="/sources" className="btn btn-ghost btn-sm">查看来源设置</Link></div>}
         </article>
       </div>}
-    {assistant && doc && <ReaderAssistant key={doc.id} document={doc} folder={folder} onClose={() => setAssistant(false)} />}
+    {assistant && doc && <ReaderAssistant key={doc.id} document={doc} folder={folder} onClose={() => setAssistant(false)} modal={assistantModal} panelRef={assistantRef} closeRef={assistantCloseRef} />}
   </section>;
 }
 

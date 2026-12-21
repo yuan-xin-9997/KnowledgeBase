@@ -40,7 +40,7 @@ export default function ChatComposer({
     <div className="chat-composer border-t border-[var(--line)] bg-[var(--paper)]/80 px-3 pb-3 pt-2.5 backdrop-blur sm:px-6">
       <div className="mx-auto w-full max-w-3xl">
         {noProvider && (
-          <div className="mb-2 flex items-center gap-2 rounded-lg border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-3 py-2 text-[11.5px] text-[var(--accent-strong)]">
+          <div className="chat-no-provider mb-2 flex items-center gap-2 rounded-lg border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-3 py-2 text-[11.5px] text-[var(--accent-strong)]">
             <AlertCircle size={13} className="shrink-0" />
             <span className="flex-1 leading-5">还没有配置模型，无法开始对话。</span>
             <Link to="/settings" className="chat-config-link shrink-0 font-medium underline">
@@ -91,12 +91,12 @@ export default function ChatComposer({
           )}
         </div>
 
-        <div className="mt-1.5 flex items-center justify-between gap-3 px-1 text-[10.5px] text-[var(--muted-2)]">
-          <span className="hidden items-center gap-1 sm:flex">
+        <div className="chat-composer-meta mt-1.5 flex items-center justify-between gap-3 px-1 text-[10.5px] text-[var(--muted-2)]">
+          <span className="chat-composer-hint hidden items-center gap-1 sm:flex">
             <CornerDownLeft size={10} />
             Enter 发送 · Shift + Enter 换行
           </span>
-          <span className={overLimit ? "font-medium text-[var(--danger)]" : ""}>
+          <span className={`chat-composer-count ml-auto ${overLimit ? "font-medium text-[var(--danger)]" : ""}`}>
             {value.length.toLocaleString("zh-CN")} / {CHAT_INPUT_LIMIT.toLocaleString("zh-CN")}
           </span>
         </div>
