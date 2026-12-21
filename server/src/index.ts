@@ -36,7 +36,7 @@ const app = Fastify({
             options: { colorize: true, translateTime: "SYS:standard", ignore: "pid,hostname" },
           },
   },
-  trustProxy: "loopback",
+  trustProxy: config.trustProxy,
   bodyLimit: 10 * 1024 * 1024,
 });
 

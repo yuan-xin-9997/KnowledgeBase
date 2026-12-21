@@ -123,6 +123,7 @@ npm run dev:web        # 前端 :5173，/api 代理到 36080
 | `DATA_DIR` | `./data` | SQLite 与密钥文件目录 |
 | `APP_SECRET` | 自动生成 | 加密来源配置与模型 Key 的主密钥；务必持久化 |
 | `APP_ORIGIN` | 空 | 反向代理场景下的外部访问 Origin，如 `https://kb.example.com` |
+| `TRUST_PROXY` | `loopback` | 受信任的反向代理地址（逗号分隔），用于还原真实客户端 IP 与限流；反向代理在其它主机时填其地址 |
 | `ALLOW_REGISTRATION` | `false` | 显式设为 `true` 才开放普通用户注册；不能初始化管理员 |
 | `SESSION_DAYS` | `30` | 登录有效期 |
 | `SYNC_SCHEDULER` | `true` | 是否启用定时同步 |

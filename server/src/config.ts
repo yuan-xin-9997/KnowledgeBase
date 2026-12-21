@@ -4,6 +4,14 @@ import crypto from "node:crypto";
 
 const cwd = process.cwd();
 
+export function parseTrustProxy(value: string | undefined): string[] {
+  const entries = (value ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  return entries.length > 0 ? entries : ["loopback"];
+}
+
 function firstExisting(candidates: string[]): string | null {
   for (const candidate of candidates) {
     try {
@@ -32,6 +40,7 @@ export const config = {
   syncScheduler: process.env.SYNC_SCHEDULER !== "false",
   logLevel: process.env.LOG_LEVEL || "info",
   apiRateLimit: Number(process.env.API_RATE_LIMIT || 120),
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   aiHealthProbe: process.env.AI_HEALTH_PROBE !== "false",
 };
 
