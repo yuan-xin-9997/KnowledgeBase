@@ -828,6 +828,7 @@ mark {
 .folder-breadcrumb { font-size: 11px; overflow-wrap: anywhere; margin: 8px 0; color: var(--muted); }
 .folder-breadcrumb button:hover { color: var(--accent-strong); text-decoration: underline; }
 .folder-ask { display: block; font-size: 11px; color: var(--accent-strong); margin: 8px 0; }
+.folder-mobile-bar, .folder-mobile-trigger, .folder-nav-layer { display: none; }
 .reading-tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; position: sticky; top: 0; background: var(--card); z-index: 2; padding: 8px 0; color: var(--muted); font-size: 11px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
 .reading-tools button { color: var(--accent-strong); }
 .reading-outline { max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; margin: 10px 0; }
@@ -1023,8 +1024,8 @@ mark {
   .reading-tag { min-height: 28px; display: inline-flex; align-items: center; font-size: 11px; }
   .reading-tools button { min-height: 36px; }
   .reading-outline button { min-height: 38px; padding: 8px 10px; font-size: 13px; }
-  .source-folders button { min-height: 38px; }
-  .source-folder-row .source-folder-toggle { width: 38px; height: 38px; flex-basis: 38px; }
+  .source-folders button { min-height: 40px; }
+  .source-folder-row .source-folder-toggle { width: 40px; height: 40px; flex-basis: 40px; }
 
   .overview-page .section-more-link,
   .overview-page .source-dist-link { display: inline-flex; align-items: center; min-height: 36px; }
@@ -1069,6 +1070,89 @@ mark {
   .image-dialog-tools { flex-wrap: wrap; gap: 4px; padding: 8px; }
   .image-dialog-tools button { min-height: 40px; padding: 6px 10px; font-size: 13px; }
   .image-dialog-viewport { max-height: 68dvh; }
+}
+
+/* Mobile source browsing: keep the folder tree out of the document flow in a
+   bounded sheet, and never let header controls starve the document list. */
+@media (max-width: 899px) {
+  .library-list-header {
+    flex-shrink: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+  .library-list-header::-webkit-scrollbar { display: none; }
+  .library-items { min-height: clamp(96px, 24dvh, 180px); }
+  .folder-breadcrumb { display: none; }
+  .library-list-header .folder-ask {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    margin: 2px 0 0;
+    padding: 0 2px;
+    font-size: 12px;
+  }
+
+  .folder-mobile-bar { display: block; flex-shrink: 0; padding: 8px 22px 6px; background: #fff; }
+  .folder-mobile-trigger {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    margin: 0;
+    padding: 9px 12px;
+    border: 1px solid #e2e7ef;
+    border-radius: 9px;
+    background: #fbfcfe;
+    color: #5d6e87;
+    font-size: 12px;
+    text-align: left;
+  }
+  .folder-mobile-trigger:active { background: #f1f5ff; border-color: #cbd8f7; }
+  .folder-mobile-trigger > svg:first-child { flex-shrink: 0; color: #5876d6; }
+  .folder-mobile-trigger-label { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; white-space: nowrap; }
+  .folder-mobile-trigger-label > span { flex-shrink: 0; color: #6b7b90; }
+  .folder-mobile-trigger-label strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: #324159; }
+  .folder-mobile-trigger-action { display: inline-flex; align-items: center; gap: 1px; flex-shrink: 0; color: #4e6bcf; font-weight: 500; }
+
+  .folder-nav-layer { position: absolute; inset: 0; z-index: 35; display: flex; align-items: flex-end; }
+  .folder-browser-scrim {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: #1b29415c;
+    backdrop-filter: blur(2px);
+    cursor: default;
+  }
+  .folder-browser-panel {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-height: min(86%, 620px);
+    padding: 0 18px calc(12px + env(safe-area-inset-bottom, 0px));
+    border-radius: 20px 20px 0 0;
+    background: #fff;
+    box-shadow: 0 -16px 50px #17233b33;
+  }
+  .folder-browser-mobile-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; padding: 14px 0 6px; }
+  .folder-browser-kicker { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #94a0b2; font-size: 10px; line-height: 1.5; }
+  .folder-browser-mobile-head h2 { margin: 0; color: #26364d; font-size: 16px; font-weight: 650; line-height: 1.4; letter-spacing: -.01em; }
+  .folder-browser-mobile-head .icon-button { width: 40px; height: 40px; color: #7e8da3; }
+  .folder-browser-panel .source-folders { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; margin: 0; padding: 4px 0 0; overflow: hidden; border-block: 0; }
+  .folder-browser-panel .source-folder-controls, .folder-browser-panel .folder-count-note, .folder-browser-panel > .source-folders > p { flex-shrink: 0; }
+  .folder-browser-panel .folder-viewport {
+    flex: 1 1 auto;
+    min-height: min(140px, 28dvh);
+    max-height: min(44dvh, 320px);
+    margin-top: 4px;
+    border-top: 1px solid #eef1f6;
+  }
 }
 
 @media (max-width: 520px) {

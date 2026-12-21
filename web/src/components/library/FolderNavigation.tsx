@@ -3,12 +3,17 @@ import { ChevronDown, ChevronRight, Folder, FolderOpen } from "lucide-react";
 import { api } from "../../lib/api";
 import type { FolderEntry } from "../../lib/types";
 import { folderStateKey, readPreference, writePreference } from "../../lib/library";
+import { useMediaQuery } from "../../lib/useMediaQuery";
 
+const DESKTOP_ROW_HEIGHT = 32;
+const TOUCH_ROW_HEIGHT = 40;
 interface Expansion { all: boolean; paths: string[]; collapsed: string[] }
 export default function FolderNavigation({ sourceId, userId, selected, reload, onSelect }: {
   sourceId: string; userId: string; selected: string; reload: number; onSelect: (folder: string | null) => void;
 }) {
   const key = folderStateKey(userId, sourceId);
+  // Keep the virtual rows, scroll position and the larger touch targets in sync.
+  const rowHeight = useMediaQuery("(max-width: 899px)") ? TOUCH_ROW_HEIGHT : DESKTOP_ROW_HEIGHT;
   const [state, setState] = useState<Expansion>(() => {
     const saved = readPreference<Partial<Expansion>>(key, {});
     return { all: saved.all === true, paths: Array.isArray(saved.paths) ? saved.paths.filter(p => typeof p === "string") : [], collapsed: Array.isArray(saved.collapsed) ? saved.collapsed.filter(p => typeof p === "string") : [] };
@@ -77,11 +82,11 @@ export default function FolderNavigation({ sourceId, userId, selected, reload, o
   }, [branches, state, trail]);
   useEffect(() => {
     const index = rows.findIndex(row => row.entry?.path === selected);
-    if (index >= 0 && viewport.current && revealed.current !== selected) { viewport.current.scrollTop = index * 32; revealed.current = selected; }
-  }, [rows, selected]);
-  const start = Math.max(0, Math.floor(scrollTop / 32) - 3);
+    if (index >= 0 && viewport.current && revealed.current !== selected) { viewport.current.scrollTop = index * rowHeight; revealed.current = selected; }
+  }, [rows, selected, rowHeight]);
+  const start = Math.max(0, Math.floor(scrollTop / rowHeight) - 3);
   const visible = rows.slice(start, start + 16);
-  useEffect(() => { if (viewport.current && scrollTop > rows.length * 32) viewport.current.scrollTop = 0; }, [rows.length, scrollTop]);
+  useEffect(() => { if (viewport.current && scrollTop > rows.length * rowHeight) viewport.current.scrollTop = 0; }, [rows.length, scrollTop, rowHeight]);
   return <nav className="source-folders" aria-label="来源文件夹">
     <div className="source-folder-controls">
       <button className={!selected ? "active" : ""} onClick={() => onSelect(null)}><FolderOpen size={14} />全部文件夹</button>
@@ -90,10 +95,10 @@ export default function FolderNavigation({ sourceId, userId, selected, reload, o
     <p className="folder-count-note">数量包含子目录</p>
     {error && <p role="alert">{error}<button onClick={() => { void load(""); for (const path of state.paths) void load(path); if (state.all) void load("*"); }}>重试加载</button></p>}
     <div className="folder-viewport" ref={viewport} onScroll={event => setScrollTop(event.currentTarget.scrollTop)} aria-busy={busy}>
-      <div style={{ height: rows.length * 32, position: "relative" }}>
+      <div style={{ height: rows.length * rowHeight, position: "relative" }}>
         {visible.map(({ entry, parent, depth }, index) => {
           const expanded = entry && (state.all ? !state.collapsed.includes(entry.path) : state.paths.includes(entry.path));
-          return <div key={entry?.path || parent + "/more"} className="source-folder-row" style={{ position: "absolute", top: (start + index) * 32, height: 32, width: "100%", paddingLeft: 12 + depth * 16 }}>
+          return <div key={entry?.path || parent + "/more"} className="source-folder-row" style={{ position: "absolute", top: (start + index) * rowHeight, height: rowHeight, width: "100%", paddingLeft: 12 + depth * 16 }}>
             {!entry ? <button disabled={busy} onClick={() => void load(parent, branches[parent].items.length)}>加载更多文件夹…</button> : <>
               {entry.hasChildren ? <button className="source-folder-toggle" aria-label={(expanded ? "收起 " : "展开 ") + entry.path} aria-expanded={expanded} onClick={() => setState(previous => {
                 const field = previous.all ? "collapsed" : "paths";

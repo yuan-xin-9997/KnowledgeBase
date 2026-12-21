@@ -1,7 +1,7 @@
 import FolderNavigation from "../components/library/FolderNavigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { AlertCircle, ArrowDownWideNarrow, BookOpen, BookmarkPlus, ChevronLeft, ChevronRight,
+import { AlertCircle, ArrowDownWideNarrow, BookOpen, BookmarkPlus, ChevronDown, ChevronLeft, ChevronRight,
   FileText, FolderOpen, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, SlidersHorizontal, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../components/Toast";
@@ -9,6 +9,7 @@ import Highlight from "../components/library/Highlight";
 import ReaderPane from "../components/library/ReaderPane";
 import { api } from "../lib/api";
 import { cleanExcerpt, loadSavedViews, savedQuery, storeSavedViews, readPreference, writePreference } from "../lib/library";
+import { useMediaQuery } from "../lib/useMediaQuery";
 import type { SearchResponse, Source } from "../lib/types";
 import { documentTypeLabel, formatDate, formatNumber } from "../lib/format";
 
@@ -48,6 +49,12 @@ export default function LibraryPage() {
   const [dismissed, setDismissed] = useState(false);
   const [listHidden, setListHidden] = useState(() => readPreference<boolean>(`kb:ui:list-hidden:${user?.id ?? "guest"}`, false) === true);
   useEffect(() => { if (user) writePreference(`kb:ui:list-hidden:${user.id}`, listHidden); }, [listHidden, user]);
+  // On phones the folder tree lives in a bottom sheet so it never squeezes the document list.
+  const compactFolders = useMediaQuery("(max-width: 899px)");
+  const [folderOpen, setFolderOpen] = useState(false);
+  const folderTriggerRef = useRef<HTMLButtonElement>(null);
+  const folderCloseRef = useRef<HTMLButtonElement>(null);
+  const folderDialogRef = useRef<HTMLDivElement>(null);
   const listScroll = useRef<HTMLDivElement>(null);
   const requestId = useRef(0);
   const loadedKey = useRef("");
@@ -59,8 +66,10 @@ export default function LibraryPage() {
   const activeFilters = [sourceId, folder, kind, format, tag, from, to].filter(Boolean).length;
   const heading = q ? "搜索结果" : sourceId ? sources.find(source => source.id === sourceId)?.name || "来源文档"
     : tag ? "#" + tag : kind === "article" ? "文章" : kind === "file" ? "专业文件" : from ? "最近添加" : "全部文档";
+  const sourceName = sources.find(source => source.id === sourceId)?.name || "当前来源";
 
   useEffect(() => { setInput(q); }, [q]);
+  useEffect(() => { setFolderOpen(false); }, [compactFolders, sourceId, folder]);
   useEffect(() => {
     let active = true;
     void api.sources.list().then(value => { if (active) setSources(value.sources); }).catch(() => undefined);
@@ -105,6 +114,32 @@ export default function LibraryPage() {
       return next;
     });
   }, [setParams]);
+  const closeFolderBrowser = useCallback((restoreFocus = true) => {
+    setFolderOpen(false);
+    if (restoreFocus) window.requestAnimationFrame(() => folderTriggerRef.current?.focus());
+  }, []);
+  const chooseFolder = (value: string | null) => {
+    patch({ folder: value });
+    if (compactFolders) closeFolderBrowser();
+  };
+  useEffect(() => {
+    if (!compactFolders || !folderOpen) return;
+    folderCloseRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.preventDefault(); closeFolderBrowser(); return; }
+      if (event.key !== "Tab" || !folderDialogRef.current) return;
+      const focusable = Array.from(folderDialogRef.current.querySelectorAll<HTMLElement>(
+        'button:not(:disabled):not([tabindex="-1"]), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      )).filter(element => element.getClientRects().length > 0);
+      if (!focusable.length) return;
+      const first = focusable[0], last = focusable[focusable.length - 1];
+      const inside = folderDialogRef.current.contains(document.activeElement);
+      if (event.shiftKey && (!inside || document.activeElement === first)) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && (!inside || document.activeElement === last)) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [compactFolders, folderOpen, closeFolderBrowser]);
   const selectDocument = (id: string) => {
     writePreference(`kb:last-document:${user?.id}:${sourceId}:${folder}`, { id, page });
     setDismissed(false);
@@ -162,16 +197,25 @@ export default function LibraryPage() {
             setSaveOpen(false); toast("筛选已保存到左侧导航", "success");
           } catch { toast("浏览器暂时无法保存筛选", "error"); }
         }}><input aria-label="筛选名称" placeholder="为这个筛选起个名字" value={viewName} maxLength={40} onChange={event => setViewName(event.target.value)} /><button className="btn btn-primary btn-sm" disabled={!viewName.trim()}>保存</button><button type="button" className="icon-button" aria-label="取消保存筛选" onClick={() => setSaveOpen(false)}><X size={14} /></button></form>}
-        {sourceId && <FolderNavigation key={sourceId} sourceId={sourceId} userId={user?.id || ""} selected={folder} reload={reload}
-          onSelect={value => patch({ folder: value })} />}
+        {sourceId && !compactFolders && <FolderNavigation key={sourceId} sourceId={sourceId} userId={user?.id || ""} selected={folder} reload={reload}
+          onSelect={chooseFolder} />}
         {sourceId && <Link className="folder-ask" to={"/chat?sourceId=" + encodeURIComponent(sourceId) + (folder ? "&folder=" + encodeURIComponent(folder) : "")}>对{folder ? "当前文件夹及子目录" : "当前来源"}提问 →</Link>}
-        {sourceId && <nav className="folder-breadcrumb" aria-label="当前目录"><button onClick={() => patch({ folder: null })}>{sources.find(source => source.id === sourceId)?.name || "来源"}</button>{folder.split("/").filter(Boolean).map((part, index, parts) => <span key={index}> / <button onClick={() => patch({ folder: parts.slice(0, index + 1).join("/") })}>{part}</button></span>)}</nav>}
+        {sourceId && !compactFolders && <nav className="folder-breadcrumb" aria-label="当前目录"><button onClick={() => patch({ folder: null })}>{sources.find(source => source.id === sourceId)?.name || "来源"}</button>{folder.split("/").filter(Boolean).map((part, index, parts) => <span key={index}> / <button onClick={() => patch({ folder: parts.slice(0, index + 1).join("/") })}>{part}</button></span>)}</nav>}
         <div className="library-list-meta"><span>{loading ? "正在查找…" : formatNumber(total) + " 篇资料"}{q && <strong> · “{q}”</strong>}</span>
           <label><ArrowDownWideNarrow size={12} /><select aria-label="排序方式" value={sort} onChange={event => patch({ sort: event.target.value })}>
             {q && <option value="relevance">相关度</option>}<option value="newest">最新优先</option><option value="oldest">最早优先</option>
           </select></label>
         </div>
       </header>
+      {sourceId && compactFolders && <div className="folder-mobile-bar">
+        <button type="button" className="folder-mobile-trigger" ref={folderTriggerRef}
+          aria-haspopup="dialog" aria-expanded={folderOpen} aria-controls={folderOpen ? "folder-browser" : undefined}
+          onClick={() => setFolderOpen(true)}>
+          <FolderOpen size={16} aria-hidden="true" />
+          <span className="folder-mobile-trigger-label"><span>文件夹</span><strong>{folder ? folder.split("/").filter(Boolean).join(" / ") : "全部文件夹"}</strong></span>
+          <span className="folder-mobile-trigger-action">切换<ChevronDown size={14} aria-hidden="true" /></span>
+        </button>
+      </div>}
       <div className="library-items" ref={listScroll} role="listbox" aria-label="知识库文档" aria-busy={loading} tabIndex={0}>
         {loading ? <div className="library-list-skeleton">{[1,2,3,4,5,6].map(value => <div key={value}><span className="skeleton" /><span className="skeleton" /><span className="skeleton" /></div>)}</div>
           : error ? <div className="library-empty" role="alert"><AlertCircle size={26} /><h2>资料暂时没能加载</h2><p>{error}</p><button className="btn btn-ghost btn-sm" onClick={() => setReload(value => value + 1)}>重新加载</button></div>
@@ -192,6 +236,16 @@ export default function LibraryPage() {
       <footer className="library-list-footer"><span>{totalPages > 1 ? page + " / " + totalPages + " 页" : "↑ ↓ 切换文档"}</span><span>{items.length > 0 && (page - 1) * PAGE_SIZE + 1} {items.length > 0 && "— " + Math.min(page * PAGE_SIZE, total)}</span>
         <div><button aria-label="上一页" disabled={page <= 1 || loading} onClick={() => goToPage(page - 1)}><ChevronLeft size={15} /></button><button aria-label="下一页" disabled={page >= totalPages || loading} onClick={() => goToPage(page + 1)}><ChevronRight size={15} /></button></div>
       </footer>
+      {sourceId && compactFolders && folderOpen && <div className="folder-nav-layer">
+        <button type="button" className="folder-browser-scrim" aria-label="关闭文件夹浏览" tabIndex={-1} onClick={() => closeFolderBrowser()} />
+        <div className="folder-browser-panel" id="folder-browser" role="dialog" aria-modal="true" aria-labelledby="folder-browser-title" ref={folderDialogRef}>
+          <div className="folder-browser-mobile-head">
+            <div><span className="folder-browser-kicker">{sourceName}</span><h2 id="folder-browser-title">选择文件夹</h2></div>
+            <button type="button" className="icon-button" ref={folderCloseRef} aria-label="关闭文件夹浏览" onClick={() => closeFolderBrowser()}><X size={18} /></button>
+          </div>
+          <FolderNavigation key={sourceId} sourceId={sourceId} userId={user?.id || ""} selected={folder} reload={reload} onSelect={chooseFolder} />
+        </div>
+      </div>}
     </section>
     <ReaderPane folder={folder} query={q} passage={params.get("passage") || ""} id={selectedId} listHidden={listHidden}
       onToggleList={() => setListHidden(value => !value)} onClose={() => {
